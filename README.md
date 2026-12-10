@@ -6,7 +6,7 @@
 
 In 1991 SSI and U.S. Gold released [**Shadow Sorcerer**](https://en.wikipedia.org/wiki/Shadow_Sorcerer),
 a real-time action role-playing game set in the Dragonlance world of Krynn.
-The Companions of the Lance have freed the slaves of Pax Tharkas, and now
+The Companions of the Lance have freed the slaves of Pax Tharkas. Now, they 
 have to lead hundreds of refugees across a hostile land, away from the
 draconian armies, while four heroes of your choice fight their way through
 dungeons, towns and battlefields in an isometric view.
@@ -31,7 +31,7 @@ _Sound_
 - **Roland MT-32 and CM-32L** music, emulated with Munt (you need the ROM files), or a real one through a MIDI port
 - The game's sound effects on the extra samples of the CM-32L, or on the MT-32's drum kit for an MT-32
 - **AdLib** music and effects (Nuked-OPL3), and the PC speaker
-- Optionally the music and sound effects of [shadow-sorcerer-NG](https://nancygold.itch.io/shadow-sorcerer), from your own copy of its files
+- Optionally the awesome music and sound effects of [shadow-sorcerer-NG](https://nancygold.itch.io/shadow-sorcerer), from your own copy of its files
 
 _Information_
 - **Journal** When the game says "Read Journal Entry 2", the entry follows on screen in the game's own font. `J` opens the journal at any time. The entries found are kept with each savegame.
@@ -44,13 +44,11 @@ _Information_
 _Gameplay_
 - **Pathfinding** Heroes find their way around walls, pillars and each other to the cell you click, instead of stopping at the first obstacle. The monsters' own route search is repaired.
 - **Aimed spells** Charm Person, Hold Person, Sleep and Web take the monster you click, as AD&D 2nd edition lets the caster choose
-- **Fire Ball** Bursts on the first monster in its path, as in the rules, or optionally on the point you chose
+- **Fire Ball** Bursts on the first monster in its path, as in the rules, or optionally on the point you chose. Burn stuff down.
 - **Movement speed** Heroes, monsters and spells in the dungeons, towns and battlefields can move faster (25-400%); the overland map can be slowed down
-- Heroes keep facing the way they last faced after a fight
 - The "Ensure NUM LOCK key is on" message at the start is skipped
 
-The defaults follow the AD&D 2nd edition rules. All these changes can be
-turned on or off in the ini file.
+The defaults follow the AD&D 2nd edition rules. All these changes can be turned on or off in the ini file.
 
 ##
 
