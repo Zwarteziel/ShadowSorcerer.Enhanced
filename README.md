@@ -63,7 +63,19 @@ The defaults follow the AD&D 2nd edition rules. All these changes can be turned 
    `mt32-roms` in the game folder, or loose in the game folder. The program also
    finds the ROMs of DOSBox Staging (`%LOCALAPPDATA%\DOSBox\mt32-roms`). Without
    ROM files the game plays AdLib music.
-3. Start `ShadowSorcerer-Enhanced.exe`.
+3. Optional, for the music and sound effects of shadow-sorcerer-NG: download
+   [shadow-sorcerer-NG](https://nancygold.itch.io/shadow-sorcerer) and copy its
+   `music` folder (`title.ogg`, `overworld.ogg`, `encounter.ogg`, `dungeon.ogg`)
+   and `sfx` folder (`hurt.wav` and the other `.wav` files) into the game folder,
+   for instance as `ng\music` and `ng\sfx`. The program looks for them in the
+   game folder and its subfolders (up to four levels down), in a folder
+   `shadow-sorcerer-NG` next to or above the game folder, or first in the
+   folder set with `ng_dir=` in the ini file. With `music=auto` (the default)
+   the NG music is used when it is found; `music=ng` asks for it explicitly.
+   With MT-32 music, `mt32_effects=ng` plays NG's sound effects instead of
+   the MT-32's. The NG music was made with the AI music generator YuE and is
+   not the music of the original game.
+4. Start `ShadowSorcerer-Enhanced.exe`.
 
 On first start the program writes `shadow-sorcerer-enhanced.ini` next to the
 exe. All settings are in that file, each with a short explanation. Saved games
