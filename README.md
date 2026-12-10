@@ -43,7 +43,7 @@ _Information_
 - **Hero values** Hovering over a Companion name in the Party list shows that its abilities, hit points and armour etc.
 
 _Gameplay_
-- **Pathfinding**: Heroes find their way around walls, pillars and each other, instead of stopping at the first obstacle. The monsters' own route search is repaired.
+- **Pathfinding**: Companions find their way around walls, pillars and each other. The monsters' original route search is repaired.
 - **Aimed spells**: Charm Person, Hold Person, Sleep and Web effect the monster you click, as AD&D 2nd edition lets the caster choose.
 - **Fire Ball**: Bursts on the first monster in its path, as in the rules, or optionally on the point you chose. Burn stuff down.
 - **Movement speed**: Heroes, monsters and spells in the dungeons, towns and battlefields can move faster (25-400%);
