@@ -29,7 +29,7 @@ _Graphics_
 
 _Sound_
 - Roland MT-32 and CM-32L music, emulated with Munt (you need the ROM files), or a real one through a MIDI port
-- The CM32L uses the extra samples of the CM-32L for effects. The MT-32's uses it's drum kit.
+- The CM-32L uses the extra samples of the CM-32L for effects. The MT-32's uses it's drum kit.
 - AdLib music and effects (Nuked-OPL3), and the PC speaker
 - Optionally the awesome music and sound effects of [shadow-sorcerer-NG](https://nancygold.itch.io/shadow-sorcerer), from your own copy of its files
 
