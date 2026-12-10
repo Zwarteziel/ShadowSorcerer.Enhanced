@@ -17,9 +17,8 @@ on a modern Windows installation without the need to install DOSBox. You need
 your own copy of the original game, that can nowadays be bought as part of the
 Silver Box Classics bundle on [Steam](https://store.steampowered.com/app/2344020/Silver_Box_Classics/)
 or [GOG](https://www.gog.com/en/game/silver_box_classics). The original `SHADOW.COM`,
-`INTRO.EXE` and `GAME.EXE` run unchanged inside a small PC emulation layer,
-taken from BloodNet Enhanced and Blade Warrior Enhanced and extended for this
-game. SDL3 handles the window, scaling and sound.
+`INTRO.EXE` and `GAME.EXE` run unchanged inside a small PC emulation layer, while SDL3
+handles the window, scaling and sound.
 
 ## What's enhanced
 
