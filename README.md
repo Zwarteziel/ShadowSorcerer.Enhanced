@@ -1,0 +1,137 @@
+<!-- screenshot: drop one here in the GitHub editor, as in the other repos -->
+
+# Shadow Sorcerer Enhanced
+
+(Version 1.0.0)
+
+In 1991 SSI and U.S. Gold released [**Shadow Sorcerer**](https://en.wikipedia.org/wiki/Shadow_Sorcerer),
+a real-time action role-playing game set in the Dragonlance world of Krynn.
+The Companions of the Lance have freed the slaves of Pax Tharkas, and now
+have to lead hundreds of refugees across a hostile land, away from the
+draconian armies, while four heroes of your choice fight their way through
+dungeons, towns and battlefields in an isometric view.
+
+Shadow Sorcerer Enhanced lets you play the MS-DOS version of **Shadow Sorcerer**
+on a modern Windows installation without the need to install DOSBox. You need
+your own copy of the original game, that can nowadays be bought as part of the
+Silver Box Classics bundle on [Steam](https://store.steampowered.com/app/2344020/Silver_Box_Classics/)
+or [GOG](https://www.gog.com/en/game/silver_box_classics). The original `SHADOW.COM`,
+`INTRO.EXE` and `GAME.EXE` run unchanged inside a small PC emulation layer,
+taken from BloodNet Enhanced and Blade Warrior Enhanced and extended for this
+game. SDL3 handles the window, scaling and sound.
+
+## What's enhanced
+
+_Graphics_
+- CRT shaders from DOSBox Staging 0.83 give the picture the look of a VGA monitor of the time
+- Window or full screen, with the original 4:3 aspect ratio and *sharp*, *nearest* or *linear* scaling
+- The mouse pointer no longer flickers, and stays on top of the added panels
+
+_Sound_
+- **Roland MT-32 and CM-32L** music, emulated with Munt (you need the ROM files), or a real one through a MIDI port
+- The game's sound effects on the extra samples of the CM-32L, or on the MT-32's drum kit for an MT-32
+- **AdLib** music and effects (Nuked-OPL3), and the PC speaker
+- Optionally the music and sound effects of [shadow-sorcerer-NG](https://nancygold.itch.io/shadow-sorcerer), from your own copy of its files
+
+_Information_
+- **Journal** When the game says "Read Journal Entry 2", the entry follows on screen in the game's own font. `J` opens the journal at any time. The entries found are kept with each savegame.
+- **Bestiary and spell list** Extras > Bestiary and Extras > Spell list in the game's options menu
+- **Item information** A panel beneath the item window names the item, says what it does, which heroes can't use it, and gives its weight
+- **Spell descriptions** A right click on a spell in the Cast or Memorize menu
+- **Monster information** A right click on a monster shows its hit points, hit dice, armour class, THAC0, damage and size, and whether Protection From Evil works on it; a left click turns to its bestiary entry
+- **Hero values** Pointing at a hero in the Party list shows that hero's abilities, hit points, armour class and weapons; at the refugees' camp all heroes can be compared
+
+_Gameplay_
+- **Pathfinding** Heroes find their way around walls, pillars and each other to the cell you click, instead of stopping at the first obstacle. The monsters' own route search is repaired.
+- **Aimed spells** Charm Person, Hold Person, Sleep and Web take the monster you click, as AD&D 2nd edition lets the caster choose
+- **Fire Ball** Bursts on the first monster in its path, as in the rules, or optionally on the point you chose
+- **Movement speed** Heroes, monsters and spells in the dungeons, towns and battlefields can move faster (25-400%); the overland map can be slowed down
+- Heroes keep facing the way they last faced after a fight
+- The "Ensure NUM LOCK key is on" message at the start is skipped
+
+The defaults follow the AD&D 2nd edition rules. All these changes can be
+turned on or off in the ini file.
+
+##
+
+<!-- screenshot -->
+
+## Installation
+
+1. Copy `ShadowSorcerer-Enhanced.exe` into the folder that holds `SHADOW.COM`,
+   `GAME.EXE` and the `.DAT` files (or into a folder up to three levels below it).
+2. For MT-32 or CM-32L music: put the ROM files (`MT32_CONTROL.ROM` and
+   `MT32_PCM.ROM`, and/or `CM32L_CONTROL.ROM` and `CM32L_PCM.ROM`) in a folder
+   `mt32-roms` in the game folder, or loose in the game folder. The program also
+   finds the ROMs of DOSBox Staging (`%LOCALAPPDATA%\DOSBox\mt32-roms`). Without
+   ROM files the game plays AdLib music.
+3. Start `ShadowSorcerer-Enhanced.exe`.
+
+On first start the program writes `shadow-sorcerer-enhanced.ini` next to the
+exe. All settings are in that file, each with a short explanation. Saved games
+are written to the game folder, as in the original.
+
+## Keys
+
+All keys of the original work (see the manual). Added by Shadow Sorcerer Enhanced:
+
+| Key | Action |
+|---|---|
+| Alt+Enter or F11 | Full screen on/off |
+| F12 | Screenshot (`shadowNNNN.bmp`) |
+| Ctrl+F6 | CRT shader on/off (saved) |
+| Ctrl+F11 / Ctrl+F12 | Slower / faster emulated PC (saved) |
+| J | Journal (instead of the game's joystick calibration) |
+
+In the journal: click, Space or Page Down for the next page, Page Up for the
+previous page, Left/Right for the other entries, Esc, J or the right mouse
+button to close. The game waits meanwhile.
+
+## Changes
+
+- **1.0.0** - First public release
+
+## Building from source
+
+The Windows build is cross-compiled on Linux with mingw-w64, a static SDL3 3.2
+and a static libmt32emu from [Munt](https://github.com/munt/munt) (built with
+CMake and `-Dlibmt32emu_SHARED=OFF`). See `build.sh`.
+
+    ./build.sh            # Windows exe in build/win
+    make -f headless.mk   # headless test runner in build (Linux)
+
+`tools/headless.c` runs the game without a window from a script with key
+presses, mouse clicks and screenshots, for tests. `tests/difftest.py` compares
+the emulated CPU with Unicorn on random instructions.
+
+## Thanks
+
+- [Nancy Sadkov](https://aermia.com/), whose [shadow-sorcerer-NG](https://nancygold.itch.io/shadow-sorcerer)
+  (a decompilation of `GAME.EXE`, CC0) served as a map of the game's code and
+  memory. The item names and descriptions began with the ones she wrote for it.
+
+## Licences
+
+- Shadow Sorcerer Enhanced source code, including the emulation layer:
+  GPL-3.0-or-later, (c) 2026 Zwarteziel. See `LICENSE`.
+- Munt / libmt32emu (linked statically in the Windows build, emulates the
+  MT-32 and CM-32L): LGPL-2.1-or-later, (c) Dean Beeler, Jerome Fisher, Sergey V. Mikayev.
+- Nuked-OPL3 (`third_party/opl3.c`, `opl3.h`, AdLib music and effects):
+  LGPL-2.1-or-later, (c) Nuke.YKT. See `third_party/LICENSE.Nuked-OPL3`.
+- stb_vorbis (`third_party/stb_vorbis.c`, plays the optional NG music):
+  public domain / MIT, Sean Barrett.
+- CRT shaders and image adjustments (`third_party/dosbox-staging-shaders`): MIT,
+  (c) The DOSBox Staging Team, Hyllian, Tyrells and others. See the README in
+  that folder.
+- SDL3 (linked statically in the Windows build): zlib licence.
+- 8x8 BIOS font: derived from font8x8 by Daniel Hepper (public domain).
+- Icon: original pixel art made for this project, GPL-3.0-or-later.
+- The journal entries and the spell and monster descriptions are quoted from
+  the game's manual, (c) SSI, so that they can be read on screen.
+- Shadow Sorcerer and Dragonlance are (c) TSR / SSI / U.S. Gold, now Wizards of
+  the Coast. No game files, MT-32 ROMs or shadow-sorcerer-NG music and
+  sound files are included.
+
+##
+
+<!-- screenshot -->

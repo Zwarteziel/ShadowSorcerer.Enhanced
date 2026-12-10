@@ -1,0 +1,22 @@
+#include "version.h"
+1 ICON "sse.ico"
+1 VERSIONINFO
+FILEVERSION APP_VERSION_RC
+PRODUCTVERSION APP_VERSION_RC
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "FileDescription", "Shadow Sorcerer Enhanced"
+      VALUE "FileVersion", APP_VERSION
+      VALUE "ProductName", "Shadow Sorcerer Enhanced"
+      VALUE "ProductVersion", APP_VERSION
+      VALUE "LegalCopyright", "GPL-3.0-or-later. Needs the original Shadow Sorcerer for MS-DOS."
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END

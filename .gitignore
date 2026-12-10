@@ -1,0 +1,6 @@
+build/
+*.ppm
+*.png
+!art/*.png
+__pycache__/
+notes/
