@@ -1,4 +1,6 @@
 <!-- screenshot: drop one here in the GitHub editor, as in the other repos -->
+<img width="2560" height="1440" alt="ShadowSorcerer-Enhanced 2026-12-10 17-50-10-35" src="https://github.com/user-attachments/assets/2d727012-ccfa-445f-a2c5-eebb858d72c3" />
+
 
 # Shadow Sorcerer Enhanced
 
@@ -80,6 +82,10 @@ On first start the program writes `shadow-sorcerer-enhanced.ini` next to the
 exe. All settings are in that file, each with a short explanation. Saved games
 are written to the game folder, as in the original.
 
+##
+<img width="2560" height="1440" alt="ShadowSorcerer-Enhanced 2026-12-10 17-56-28-94" src="https://github.com/user-attachments/assets/73aa4cfa-2548-41c7-a3c5-311117ca5616" />
+
+
 ## Keys
 
 All keys of the original work (see the manual). Added by Shadow Sorcerer Enhanced:
@@ -142,5 +148,7 @@ the emulated CPU with Unicorn on random instructions.
   sound files are included.
 
 ##
+<img width="2560" height="1440" alt="ShadowSorcerer-Enhanced 2026-12-10 17-51-59-87" src="https://github.com/user-attachments/assets/09ae2d26-9642-4262-a449-5dec657b0811" />
+
 
 <!-- screenshot -->
