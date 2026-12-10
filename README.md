@@ -66,7 +66,7 @@ The defaults follow the AD&D 2nd edition rules. All these changes can be turned 
    finds the ROMs of DOSBox Staging (`%LOCALAPPDATA%\DOSBox\mt32-roms`). Without
    ROM files the game plays AdLib music.
    
-3. Optional, for the music and sound effects of shadow-sorcerer-NG: download
+3. _**Optional**_,: for the music and sound effects of shadow-sorcerer-NG: download
    [shadow-sorcerer-NG](https://nancygold.itch.io/shadow-sorcerer) and copy its
    `music` and `sfx` folder into the game folder, for instance as `ng\music` and
    `ng\sfx`. The program looks for them in the game folder and its subfolders, or
