@@ -30,7 +30,7 @@ _Sound_
 - Roland MT-32 and CM-32L music, emulated with Munt (you need the ROM files), or a real one through a MIDI port
 - Sound effects play on the extra samples of the CM-32L; on an MT-32 they use its drum kit instead
 - AdLib music and effects (Nuked-OPL3), and the PC speaker
-- (Optional) New music: two pieces for the map and dungeons, where the original is silent. Off by default; Use Extras > New music to switch it on.
+- (Optional) New music for the map and dungeons, where the original is silent. Off by default; Use Extras > New music to switch it on.
 - (Optional) The awesome music and sound effects of [shadow-sorcerer-NG](https://nancygold.itch.io/shadow-sorcerer), from your own copy of its files
 
 _Information_
