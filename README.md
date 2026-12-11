@@ -40,7 +40,7 @@ _Information_
 - **Spell descriptions**: A right click on a spell in the Cast or Memorize menu.
 - **Monster information**: A right click on a monster shows its hit points, hit dice and armour class etc. A left click turns to its bestiary entry.
 - **Hero values**: Hovering over a Companion's name in the Party list shows their abilities, hit points, armour class and weapons.
-- **Hex info**: On the overland map, a panel describes the hex under the pointer: its terrain and the party's travel time to it. Off by default; Extras > Hex info.
+- **Hex info**: On the overland map, a panel describes the hex under the pointer (terrain and the travel time). Off by default; Extras > Hex info.
 - **Time info**: The day and hour when the pointer is on the time bar. Off by default; Extras > Time info.
 
 _Gameplay_
