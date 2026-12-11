@@ -44,8 +44,8 @@ _Information_
 - **Time info**: The day and hour when the pointer is on the time bar. Off by default; (Extras > Time info).
 
 _Gameplay_
-- **Pathfinding**: Companions find their way around walls, pillars and each other. Fixes to monster' original pathfinding.
-- **Aimed spells**: Charm Person, Hold Person, Sleep and Web affect the monster you click, true to AD&D 2nd edition rules.
+- **Pathfinding**: Companions and enemies find their way around walls, pillars and each other.
+- **Aimed spells**: Charm Person, Hold Person, Sleep and Web affect the monster you click, true to AD&D 2e rules.
 - **Fire Ball**: Bursts on the first monster in its path, as in the rules, or optionally on the point you chose. Burn stuff.
 - **Movement speed**: Heroes, monsters and spells in the dungeons, towns and battlefields can move faster or slower.
 - The "Ensure NUM LOCK key is on" message at the start is skipped.
