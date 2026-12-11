@@ -27,27 +27,27 @@ _Graphics_
 - The mouse pointer no longer flickers, and stays on top of the added panels
 
 _Sound_
-- Roland MT-32 and CM-32L music, emulated with Munt (you need the ROM files), or a real one through a MIDI port
+- Roland MT-32 and CM-32L music, emulated with Munt (you need the ROM files), or a real machine
 - Sound effects play on the extra samples of the CM-32L; on an MT-32 they use its drum kit instead
 - AdLib music and effects (Nuked-OPL3), and the PC speaker
-- (Optional) New music for the map and dungeons, where the original is silent. Off by default; Use Extras > New music to switch it on.
+- (Optional) New music for the map and dungeons. Off by default; Use Extras > New music to switch it on.
 - (Optional) The awesome music and sound effects of [shadow-sorcerer-NG](https://nancygold.itch.io/shadow-sorcerer), from your own copy of its files
 
 _Information_
-- **A Journal**: When the game says "Read Journal Entry 2", the entry follows on screen in the game's own font. `J` opens the journal.
+- **A Journal**: When the game says "Read Journal Entry 2", the entry follows on screen. `J` opens it.
 - **A Bestiary and spell list**: Select Extras > Bestiary or Extras > Spell list in the game's options menu to see these.
 - **Item information**: A panel beneath the item window names the item, says what it does and gives its weight.
 - **Spell descriptions**: A right click on a spell in the Cast or Memorize menu.
-- **Monster information**: A right click on a monster shows its hit points, hit dice and armour class etc. A left click turns to its bestiary entry.
-- **Hero values**: Hovering over a Companion's name in the Party list shows their abilities, hit points, armour class and weapons.
-- **Hex info**: On the overland map, a panel describes the hex under the pointer (terrain and the travel time). Off by default; Extras > Hex info.
-- **Time info**: The day and hour when the pointer is on the time bar. Off by default; Extras > Time info.
+- **Monster information**: A right click on a monster shows information about its hit points and armour class etc.
+- **Hero values**: Hovering over a Companion's name in the Party list shows their abilities, hit points and weapons etc.
+- **Hex info**: On the overland map, a panel describes the terrain and travel time to a tile. (Extras > Hex info).
+- **Time info**: The day and hour when the pointer is on the time bar. Off by default; (Extras > Time info).
 
 _Gameplay_
-- **Pathfinding**: Companions find their way around walls, pillars and each other. The monsters' original route search is repaired.
-- **Aimed spells**: Charm Person, Hold Person, Sleep and Web affect the monster you click, as AD&D 2nd edition lets the caster choose.
-- **Fire Ball**: Bursts on the first monster in its path, as in the rules, or optionally on the point you chose. Burn stuff down.
-- **Movement speed**: Heroes, monsters and spells in the dungeons, towns and battlefields can move faster or slower (25-400%).
+- **Pathfinding**: Companions find their way around walls, pillars and each other. Fixes to monster' original pathfinding.
+- **Aimed spells**: Charm Person, Hold Person, Sleep and Web affect the monster you click, true to AD&D 2nd edition rules.
+- **Fire Ball**: Bursts on the first monster in its path, as in the rules, or optionally on the point you chose. Burn stuff.
+- **Movement speed**: Heroes, monsters and spells in the dungeons, towns and battlefields can move faster or slower.
 - The "Ensure NUM LOCK key is on" message at the start is skipped.
 
 _Controls_
