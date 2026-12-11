@@ -30,8 +30,8 @@ _Sound_
 - Roland MT-32 and CM-32L music, emulated with Munt (you need the ROM files), or a real one through a MIDI port
 - Sound effects play on the extra samples of the CM-32L; on an MT-32 they use its drum kit instead
 - AdLib music and effects (Nuked-OPL3), and the PC speaker
-- **New music**: new pieces of our own for the overland map and for the dungeons and towns, where the original is silent. For AdLib and for the emulated MT-32/CM-32L. Off by default; Extras > New music switches it on.
-- Optionally the awesome music and sound effects of [shadow-sorcerer-NG](https://nancygold.itch.io/shadow-sorcerer), from your own copy of its files
+- (Optional) New music: two pieces for the map and dungeons, where the original is silent. Off by default; Use Extras > New music to switch it on.
+- (Optional) The awesome music and sound effects of [shadow-sorcerer-NG](https://nancygold.itch.io/shadow-sorcerer), from your own copy of its files
 
 _Information_
 - **A Journal**: When the game says "Read Journal Entry 2", the entry follows on screen in the game's own font. `J` opens the journal.
@@ -48,17 +48,11 @@ _Gameplay_
 - **Aimed spells**: Charm Person, Hold Person, Sleep and Web affect the monster you click, as AD&D 2nd edition lets the caster choose.
 - **Fire Ball**: Bursts on the first monster in its path, as in the rules, or optionally on the point you chose. Burn stuff down.
 - **Movement speed**: Heroes, monsters and spells in the dungeons, towns and battlefields can move faster or slower (25-400%).
-- **Map pace**: The game clock and the other parties on the overland map can be slowed down.
 - The "Ensure NUM LOCK key is on" message at the start is skipped.
 
 _Controls_
 - **Keyboard play**: The pointer speeds up while an arrow key is held, Enter and keypad 5 act as the left mouse button and Backspace as the right one. `keyboard=original` gives the 1991 controls back.
 
-The defaults follow the AD&D 2nd edition rules. All these changes can be turned on or off in the ini file.
-
-##
-
-<!-- screenshot -->
 
 ## Installation
 
