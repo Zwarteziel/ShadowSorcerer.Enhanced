@@ -958,7 +958,7 @@ int cpu_run(CPU *c, int n) {
         }
         if (c->hook_any) {
             uint32_t lin = ((uint32_t)c->s[CS] << 4) + c->ip;
-            for (int h = 0; h < 26; h++) if (lin == c->hook_lin[h]) { c->hook(c->host, c); break; }
+            for (int h = 0; h < 32; h++) if (lin == c->hook_lin[h]) { c->hook(c->host, c); break; }
             if (c->halted) break;   /* the hook makes the game wait here (speed.c: map_speed) */
         }
         c->trace[c->trace_pos++ & 63] = ((uint32_t)c->s[CS] << 16) | c->ip;

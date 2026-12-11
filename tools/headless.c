@@ -1,7 +1,7 @@
 /* Shadow Sorcerer Enhanced - headless test runner: runs the game with a
  * scripted input timeline and writes screenshots as PPM. Usage:
  *   headless <gamedir> <total_ms> <script> [loglevel]
- * Environment: SSE_ARGS (default "v r"), SSE_SYNTH=mt32emu:<romdir>,
+ * Environment: SSE_ARGS (default "v r"), SSE_SYNTH=mt32emu:<romdir>, SSE_OPL3=1 (music=opl3, with SSE_ARGS="V A"),
  * SSE_WAV=<file.wav>, SSE_DUMP=<memory dump at the end>.
  * Script lines:  <ms> key <hex scancode> [ext]   (press, release after 80 ms)
  *                <ms> type <text>
@@ -66,12 +66,16 @@ int main(int argc, char **argv) {
     Machine *m = machine_create(&cfg);
     if (!m) return 1;
     if (argc > 4) m->log_level = atoi(argv[4]);
+    m->hx_on = getenv("SSE_TERRAIN") ? atoi(getenv("SSE_TERRAIN")) : 2;
+    m->hx_clock = getenv("SSE_CLOCK") ? atoi(getenv("SSE_CLOCK")) : 1;
+    m->hx_top = getenv("SSE_PANEL_TOP") ? atoi(getenv("SSE_PANEL_TOP")) : 0;
     m->ii_enabled = 1; m->lore_spells = m->lore_monsters = 1; m->hi_enabled = 1;
     if (getenv("SSE_SPEED")) m->move_speed = atoi(getenv("SSE_SPEED"));
     m->pathfinding = getenv("SSE_PATH") ? atoi(getenv("SSE_PATH")) : 3;
     m->fireball_target = getenv("SSE_FIREBALL") ? atoi(getenv("SSE_FIREBALL")) : 0;
     m->spell_aim = getenv("SSE_AIM") ? atoi(getenv("SSE_AIM")) : 1;
     if (getenv("SSE_FACING")) m->keep_facing = atoi(getenv("SSE_FACING"));
+    m->kbd_modern = getenv("SSE_KBD") ? atoi(getenv("SSE_KBD")) : 1;
     m->map_speed = getenv("SSE_MAPSPEED") ? atoi(getenv("SSE_MAPSPEED")) : 100;
     if (!m->log) m->log = stderr;
     if (getenv("SSE_TRACE_CS")) { m->cpu.trace_cs = (int)strtol(getenv("SSE_TRACE_CS"), NULL, 16); m->cpu.trace_left = getenv("SSE_TRACE_N") ? atol(getenv("SSE_TRACE_N")) : 2000; }
@@ -82,6 +86,13 @@ int main(int argc, char **argv) {
         int kind = !strncmp(sy, "mt32emu:", 8) ? SYNTH_MT32EMU : SYNTH_NONE;
         m->synth = synth_open(kind, strchr(sy, ':') ? strchr(sy, ':') + 1 : "", 44100, 0, err, sizeof err);
         fprintf(stderr, "synth: %s %s\n", synth_name(m->synth), m->synth ? "" : err);
+    }
+    m->new_music = getenv("SSE_NEWMUSIC") ? atoi(getenv("SSE_NEWMUSIC")) : 1;
+    if (getenv("SSE_OPL3")) machine_opl3_init(m);
+    if (getenv("SSE_MT32THEME") && getenv("SSE_SYNTH")) {   /* our pieces on a second Munt, as with music=mt32 */
+        char err[256];
+        Synth *ts = synth_open(SYNTH_MT32EMU, strchr(getenv("SSE_SYNTH"), ':') + 1, 44100, 0, err, sizeof err);
+        if (ts) machine_mt32_theme_init(m, ts);
     }
     if (getenv("SSE_SFX")) {   /* amiga:<dir> or keys:<map> */
         const char *v = getenv("SSE_SFX");
@@ -118,6 +129,17 @@ int main(int argc, char **argv) {
             Ev *e = &ev[ei++];
             if (!strcmp(e->cmd, "shot")) shot(m, e->arg);
             else if (!strcmp(e->cmd, "state")) state(m);
+            else if (!strcmp(e->cmd, "shift")) m->host_shift = atoi(e->arg);
+            else if (!strcmp(e->cmd, "dspeek") && m->jr_hook_lin) {   /* <offset hex> <bytes> in GAME.EXE's DS */
+                unsigned off = 0; int n = 16; sscanf(e->arg, "%x %d", &off, &n);
+                uint32_t ds = m->jr_hook_lin - 0x4771 + 0xFDD0;
+                fprintf(stderr, "[ds %04X]", off); for (int i = 0; i < n; i++) fprintf(stderr, " %02X", m->mem[ds + off + i]); fprintf(stderr, "\n");
+            }
+            else if (!strcmp(e->cmd, "ptr")) {   /* the game's pointer (SHADOW.COM, INT F8h segment, 37Ah/37Ch) */
+                uint32_t sg = (uint32_t)(m->mem[0xF8 * 4 + 2] | m->mem[0xF8 * 4 + 3] << 8) << 4;
+                fprintf(stderr, "[ptr] %s x=%d y=%d host=%.1f,%.1f buttons=%d\n", e->arg, m->mem[sg + 0x37A] | m->mem[sg + 0x37B] << 8,
+                        m->mem[sg + 0x37C] | m->mem[sg + 0x37D] << 8, m->mouse_gfx, m->mouse_gfy, m->mouse_buttons);
+            }
             else if (!strcmp(e->cmd, "dump")) { FILE *f = fopen(e->arg, "wb"); fwrite(m->mem, 1, 0x110000, f); fclose(f); }
             else if (!strcmp(e->cmd, "log")) m->log_level = atoi(e->arg);
             else if (!strcmp(e->cmd, "iteminfo")) {   /* <id hex> <weight> <win x> <win y>: show the panel as if the game did */
@@ -135,6 +157,12 @@ int main(int argc, char **argv) {
                 unsigned sc; int x = 0;
                 sscanf(e->arg, "%x %d", &sc, &x);
                 machine_key(m, (int)sc, x, 1); machine_run(m, 80000); machine_key(m, (int)sc, x, 0);
+            } else if (!strcmp(e->cmd, "hold")) {   /* <scan hex> <ext> <ms>: held key, the pointer ticks each 10 ms */
+                unsigned sc; int x = 0, ms = 500;
+                sscanf(e->arg, "%x %d %d", &sc, &x, &ms);
+                machine_key(m, (int)sc, x, 1);
+                for (int k = 0; k < ms / 10; k++) { machine_keys_tick(m, 0.01); machine_run(m, 10000); }
+                machine_key(m, (int)sc, x, 0);
             } else if (!strcmp(e->cmd, "type")) {
                 for (const char *p = e->arg; *p; p++) {
                     int sh, sc = ascii_to_scan(*p, &sh);

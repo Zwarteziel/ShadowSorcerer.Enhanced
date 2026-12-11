@@ -527,7 +527,7 @@ static void int16(Machine *m) {
     uint16_t head = rd16(m, 0x40, 0x1A), tail = rd16(m, 0x40, 0x1C);
     switch (AH) {
     case 0x00: case 0x10: {
-        if (head == tail) { block_retry(m); return; }
+        if (head == tail) { m->kb_wait_us = m->time_us; block_retry(m); return; }
         uint16_t k = rd16(m, 0x40, head);
         head = (uint16_t)(head + 2); if (head >= 0x3E) head = 0x1E;
         wr16(m, 0x40, 0x1A, head);
@@ -948,7 +948,7 @@ static void int21(Machine *m) {
     switch (ah) {
     case 0x01: case 0x07: case 0x08: {
         int ch = dos_getch(m);
-        if (ch < 0) { block_retry(m); return; }
+        if (ch < 0) { m->kb_wait_us = m->time_us; block_retry(m); return; }
         set8l(c, AX, (uint8_t)ch);
         break;
     }

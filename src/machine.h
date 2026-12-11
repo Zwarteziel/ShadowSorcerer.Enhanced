@@ -49,6 +49,7 @@ typedef struct Machine {
 
     /* time (virtual, microseconds) */
     double time_us;
+    double kb_wait_us;        /* last time the game waited for a typed key (INT 16h/00h, DOS input) */
     double clock_base;
     double ips;               /* instructions per microsecond */
     double slice_t0;
@@ -148,6 +149,9 @@ typedef struct Machine {
     uint8_t midi_msg[520]; int midi_len, midi_need; uint8_t midi_status; int midi_sysex;
     uint64_t midi_count;
     Synth *synth;              /* where the MIDI music goes (NULL = nowhere) */
+    Synth *op_synth;           /* a second Munt for our own pieces with music=cm32l/mt32 (sfx.c) */
+    int op_tail;               /* samples to keep rendering it after a stop (release tails) */
+    int new_music;             /* our own pieces on (Extras > New music; ini new_music) */
     int music_volume;          /* percent, emulated synths */
 
     /* DOS */
@@ -178,7 +182,7 @@ typedef struct Machine {
     int journal, jr_entry, jr_page, jr_pages, jr_last;   /* journal: 1 the journal, 2 the spell list, 3 the bestiary */
     int ref_sel, ref_entry, ref_page, ref_pages;   /* the spell list / bestiary: selected row; entry shown (-1: the index) */
     double ref_mx, ref_my;
-    uint8_t jr_label_save[36];   /* DS bytes lent to the Extras menu's labels while it is open */
+    uint8_t jr_label_save[160];   /* DS bytes lent to the Extras menu's labels while it is open */
     uint32_t jr_seen, jr_shown;   /* entries referred to (bit n); shown by themselves this session */
     int jr_seen_changed;
     uint32_t jr_legacy;        /* the entries of the ini file of before 0.2.7: for savegames without a journal file */
@@ -217,6 +221,14 @@ typedef struct Machine {
     uint32_t path_head_lin, path_find_lin, path_tick_lin;
     long path_waypoints, path_monster, path_facing;   /* counters (headless tests) */
     int keep_facing;                     /* heroes keep their direction after a fight */
+    int kbd_modern;                      /* keys.c: arrows/keypad move the pointer, Enter/keypad 5/Backspace click */
+    int kbm_keys, kbm_click[4], kbm_buttons, kbm_moved, host_buttons;
+    double kbm_held_s;
+    uint32_t about_entry_lin, about_drawn_lin; int about_active;
+    double hx_loop_us; uint32_t hx_loop_lin;
+    int hx_top, hx_changed, hx_clock;   /* hx_clock: day and hour on the time bar */   /* hover panel at the top right (else bottom right) */
+    int hx_on, hx_open, hx_n, hx_y, hx_prev, hx_swallow, hx_swallow_key, host_shift;   /* terrain panel on the overland map */
+    uint32_t hx_ds; char hx_title[40], hx_line[4][40];
     /* spells.c: fireball=target (1) lets a fireball fly past monsters to the chosen point */
     int fireball_target;
     int spell_aim;   /* 1: charm/hold/sleep/web take the clicked target, not the first monster in line */
@@ -234,6 +246,23 @@ typedef struct Machine {
     uint32_t am_seq_hook_lin;
     short *am_pcm[AM_TRACKS]; int am_frames[AM_TRACKS], am_rate[AM_TRACKS], am_ch[AM_TRACKS];
     int am_cur, am_dungeon_pending, am_last_phase, am_last_map;
+    /* music=opl3 (sfx.c): the game's AdLib music, and on the overland map
+     * our own piece (oplmus.c, its own OPL3) after the game's map tune,
+     * and our own site and fight pieces inside the sites */
+    int opl3_music, op_last_phase, op_last_map, op_volume;
+    int op_cur;                       /* piece playing: 0 overland, 1 site, 2 fight */
+    int op_foes, op_foes_seen;        /* foes in the site (debounced) / as last seen */
+    double op_hold_us, op_tune_us;    /* a tune of the game plays until op_hold_us */
+    double op_foes_since;
+    /* the game's map tune when the game itself does not play it (the first
+     * map of a new game): a call of driver_play_sequence(6) put in at the
+     * start of the map loop, registers kept */
+    uint32_t op_loop_lin, op_seq_lin;
+    int op_inject;                    /* 1 wanted, 2 call under way */
+    double op_inject_at;
+    uint32_t op_save_r[8]; uint16_t op_save_es, op_save_fl;
+    double op_seq_us[8];              /* length of the game's sequences 1-7 (SSI.DAT) */
+    struct OplMusic *op_theme;
     double am_pos;
 
     /* typematic */
@@ -291,7 +320,14 @@ void machine_path_turn(Machine *m, CPU *c);   /* at the wait before each site tu
 void machine_spells_game_loaded(Machine *m, uint16_t load_seg);
 int machine_spells_hook(Machine *m, CPU *c);
 int machine_speed_hook(Machine *m, CPU *c);   /* 1 = one of its addresses */
-void machine_numlock_game_loaded(Machine *m, uint16_t load_seg);   /* skips the NUM LOCK notice */
+void machine_numlock_game_loaded(Machine *m, uint16_t load_seg);
+/* keys.c: keyboard=modern (pointer by arrows/keypad, Enter/keypad 5/Backspace click), the 'g' fix, the About version line */
+void machine_keys_game_loaded(Machine *m, uint16_t load_seg);
+int machine_keys_hook(Machine *m, CPU *c);
+int machine_keys_key(Machine *m, int sc, int ext, int down);
+int machine_keys_tick(Machine *m, double dt);
+int machine_keys_buttons(Machine *m, int buttons);
+void machine_keys_render(Machine *m, uint32_t *px, int w, int h);   /* skips the NUM LOCK notice */
 void machine_iteminfo_render(Machine *m, uint32_t *rgba, int w, int h);
 void machine_iteminfo_text(uint16_t id, int weight, char *name, int nsz, char *body, int bsz);
 /* The colours of the panels drawn over the game (journal, item, spell and
@@ -328,6 +364,14 @@ void machine_amiga_sequence(Machine *m, int seq);
 void machine_amiga_program(Machine *m, const char *name);
 void machine_amiga_tick(Machine *m);
 void machine_amiga_frame(Machine *m, int *l, int *r);
+void machine_opl3_sequence(Machine *m, int seq);
+void machine_opl3_tick(Machine *m);
+void machine_opl3_init(Machine *m);   /* music=opl3: needs gamedir for SSI.DAT */
+/* the same with an MT-32 (Munt) of its own for our pieces; takes over s */
+void machine_mt32_theme_init(Machine *m, Synth *s);
+void machine_opl3_render(Machine *m, int32_t *mix, int n);
+void machine_opl3_game_loaded(Machine *m, uint16_t load_seg);
+int machine_opl3_hook(Machine *m, CPU *c);
 
 /* shared with hle.c */
 void vga_set_mode(Machine *m, int mode, int clear);

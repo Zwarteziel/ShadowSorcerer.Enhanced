@@ -102,23 +102,29 @@ static void bfs(const uint8_t *blocked, int from, uint8_t *dist) {
  * still when it has no walking order (motion 0), another actor when its
  * velocity is 0 or it idles or waits (mode 0 or 2). */
 static int nact, actx[16], acty[16];
-static void other_actors(int self) {
+static void other_actors(int self, int gx, int gy) {
     nact = 0;
     for (int i = 0; i < 16; i++) {
         uint32_t a = ACTORS + i * ACTOR_SIZE;
         if (i == self || !mem[ds_base + a]) continue;
         if (i < 4 ? mem[ds_base + a + 0x16] != 0
                   : (sw(a + 0x0A) | sw(a + 0x0E)) != 0 && mem[ds_base + a + 1] != 0 && mem[ds_base + a + 1] != 2) continue;
-        actx[nact] = sw(a + 0x0C); acty[nact] = sw(a + 0x10); nact++;
+        int ax = sw(a + 0x0C), ay = sw(a + 0x10);
+        if (abs(ax - gx) < 15 && abs(ay - gy) < 15) continue;   /* the actor the hero is going for (a melee target, the leader) */
+        actx[nact] = ax; acty[nact] = ay; nact++;
     }
 }
+/* the cells a standing actor makes impassable: every cell whose centre a hero
+ * could not stand on without its box overlapping the actor's (an actor off
+ * its cell centre takes up to four cells) */
 static int actor_cell_mask(uint8_t *blocked, int keep1, int keep2) {
     int n = 0;
-    for (int i = 0; i < nact; i++) {
-        if (actx[i] < 0 || acty[i] < 0 || actx[i] > 0x9F || acty[i] > 0x9F) continue;
-        int c = (acty[i] >> 4) * 10 + (actx[i] >> 4);
-        if (c != keep1 && c != keep2 && !blocked[c]) { blocked[c] = 1; n++; }
-    }
+    for (int i = 0; i < nact; i++)
+        for (int c = 0; c < 100; c++) {
+            int cx = (c % 10) * 16 + 8, cy = (c / 10) * 16 + 8;
+            if (abs(cx - actx[i]) >= 15 || abs(cy - acty[i]) >= 15) continue;
+            if (c != keep1 && c != keep2 && !blocked[c]) { blocked[c] = 1; n++; }
+        }
     return n;
 }
 
@@ -151,6 +157,7 @@ static int route(int x, int y, int gx, int gy, int tcx, int tcy, int actors, int
     if (blocked[to]) return 0;                          /* clicked on a wall: as the original */
     blocked[from] = 0;
     if (actors && !actor_cell_mask(blocked, from, to)) return 0;   /* nobody in the way: the walls-only pass decides */
+    if (actors) memcpy(cw, blocked, 100);   /* a hero's box does not pass diagonally beside a standing actor either */
     bfs(blocked, to, dist);
     if (dist[from] == 255) return 0;                    /* no way there */
     /* the route, cell by cell, from the hero to the goal */
@@ -174,7 +181,18 @@ static int route(int x, int y, int gx, int gy, int tcx, int tcy, int actors, int
         int px = (path[k] % 10) * 16 + 8, py = (path[k] / 10) * 16 + 8;
         if (walk_clear(x, y, px, py, actors)) { *wx = px; *wy = py; return 1; }
     }
-    int px = acx * 16 + 8, py = acy * 16 + 8;           /* off centre at a corner: centre first */
+    /* no cell centre in reach: an L, first along one axis, then the other */
+    {
+        int lx[2] = {gx, x}, ly[2] = {y, gy};
+        for (int i = 0; i < 2; i++)
+            if ((lx[i] != x || ly[i] != y) && walk_clear(x, y, lx[i], ly[i], actors) && walk_clear(lx[i], ly[i], gx, gy, actors)) {
+                *wx = lx[i]; *wy = ly[i]; return 1;
+            }
+    }
+    /* off centre at a wall corner: centre first. Not for actors in the way:
+     * stepping back to the centre and forward again made a hero rock to and fro */
+    if (actors) return 0;
+    int px = acx * 16 + 8, py = acy * 16 + 8;
     if (px == x && py == y) return 0;
     *wx = px; *wy = py;
     return 1;
@@ -188,7 +206,7 @@ static int hero_waypoint(int self, int x, int y, int gx, int gy, int *wx, int *w
     if (gy < 0) tcy = 0;
     if (tcy > 9) tcy = 9;
     if ((y >> 4) * 10 + (x >> 4) == tcy * 10 + tcx) return 0;
-    other_actors(self);
+    other_actors(self, gx, gy);
     if (walk_clear(x, y, gx, gy, 1)) return 0;          /* the original walk gets there */
     if (route(x, y, gx, gy, tcx, tcy, 1, wx, wy)) return 1;
     if (walk_clear(x, y, gx, gy, 0)) return 0;          /* only actors in the way: as the original */

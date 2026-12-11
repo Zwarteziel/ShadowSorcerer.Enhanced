@@ -1,9 +1,8 @@
-<!-- screenshot: drop one here in the GitHub editor, as in the other repos -->
 <img width="2560" height="1440" alt="ShadowSorcerer-Enhanced 2026-12-10 17-51-59-87" src="https://github.com/user-attachments/assets/09ae2d26-9642-4262-a449-5dec657b0811" />
 
 # Shadow Sorcerer Enhanced
 
-(Version 1.0.0)
+(Version 1.1.0)
 
 In 1991 SSI and U.S. Gold released [**Shadow Sorcerer**](https://en.wikipedia.org/wiki/Shadow_Sorcerer),
 a real-time action role-playing game set in the Dragonlance world of Krynn.
@@ -29,8 +28,9 @@ _Graphics_
 
 _Sound_
 - Roland MT-32 and CM-32L music, emulated with Munt (you need the ROM files), or a real one through a MIDI port
-- The CM-32L uses the extra samples of the CM-32L for effects. The MT-32's uses it's drum kit.
+- Sound effects play on the extra samples of the CM-32L; on an MT-32 they use its drum kit instead
 - AdLib music and effects (Nuked-OPL3), and the PC speaker
+- **New music**: new pieces of our own for the overland map and for the dungeons and towns, where the original is silent. For AdLib and for the emulated MT-32/CM-32L. Off by default; Extras > New music switches it on.
 - Optionally the awesome music and sound effects of [shadow-sorcerer-NG](https://nancygold.itch.io/shadow-sorcerer), from your own copy of its files
 
 _Information_
@@ -39,15 +39,20 @@ _Information_
 - **Item information**: A panel beneath the item window names the item, says what it does and gives its weight.
 - **Spell descriptions**: A right click on a spell in the Cast or Memorize menu.
 - **Monster information**: A right click on a monster shows its hit points, hit dice and armour class etc. A left click turns to its bestiary entry.
-- **Hero values** Hovering over a Companion name in the Party list shows that its abilities, hit points and armour etc.
+- **Hero values**: Hovering over a Companion's name in the Party list shows their abilities, hit points, armour class and weapons.
+- **Hex info**: On the overland map, a panel describes the hex under the pointer: its terrain and the party's travel time to it. Off by default; Extras > Hex info.
+- **Time info**: The day and hour when the pointer is on the time bar. Off by default; Extras > Time info.
 
 _Gameplay_
 - **Pathfinding**: Companions find their way around walls, pillars and each other. The monsters' original route search is repaired.
-- **Aimed spells**: Charm Person, Hold Person, Sleep and Web effect the monster you click, as AD&D 2nd edition lets the caster choose.
+- **Aimed spells**: Charm Person, Hold Person, Sleep and Web affect the monster you click, as AD&D 2nd edition lets the caster choose.
 - **Fire Ball**: Bursts on the first monster in its path, as in the rules, or optionally on the point you chose. Burn stuff down.
-- **Movement speed**: Heroes, monsters and spells in the dungeons, towns and battlefields can move faster (25-400%);
-- **Time**: on the overland map can be slowed down.
+- **Movement speed**: Heroes, monsters and spells in the dungeons, towns and battlefields can move faster or slower (25-400%).
+- **Map pace**: The game clock and the other parties on the overland map can be slowed down.
 - The "Ensure NUM LOCK key is on" message at the start is skipped.
+
+_Controls_
+- **Keyboard play**: The pointer speeds up while an arrow key is held, Enter and keypad 5 act as the left mouse button and Backspace as the right one. `keyboard=original` gives the 1991 controls back.
 
 The defaults follow the AD&D 2nd edition rules. All these changes can be turned on or off in the ini file.
 
@@ -57,8 +62,11 @@ The defaults follow the AD&D 2nd edition rules. All these changes can be turned 
 
 ## Installation
 
-1. Copy `ShadowSorcerer-Enhanced.exe` into the folder that holds `SHADOW.COM`,
-   `GAME.EXE` and the `.DAT` files (or into a folder up to three levels below it).
+1. Unzip `ShadowSorcerer-Enhanced-1.1.0.zip` into the top folder of your
+   Steam or GOG installation of Shadow Sorcerer, or into the folder that holds
+   `SHADOW.COM`, `GAME.EXE` and the `.DAT` files. The program finds the game
+   up to four folders below it or three above it; `gamedir=` in the ini file
+   sets it by hand.
    
 2. For MT-32 or CM-32L music: put the ROM files (`MT32_CONTROL.ROM` and
    `MT32_PCM.ROM`, and/or `CM32L_CONTROL.ROM` and `CM32L_PCM.ROM`) in a folder
@@ -66,15 +74,15 @@ The defaults follow the AD&D 2nd edition rules. All these changes can be turned 
    finds the ROMs of DOSBox Staging (`%LOCALAPPDATA%\DOSBox\mt32-roms`). Without
    ROM files the game plays AdLib music.
    
-3. _**Optional**_,: for the music and sound effects of shadow-sorcerer-NG: download
+3. _**Optional**_: for the music and sound effects of shadow-sorcerer-NG: download
    [shadow-sorcerer-NG](https://nancygold.itch.io/shadow-sorcerer) and copy its
-   `music` and `sfx` folder into the game folder, for instance as `ng\music` and
+   `music` and `sfx` folders into the game folder, for instance as `ng\music` and
    `ng\sfx`. The program looks for them in the game folder and its subfolders, or
    in a folder set with `ng_dir=` in the ini file. 
    With `music=auto` the NG music is used when it is found; `music=ng` asks for
    it explicitly.
    
-5. Start `ShadowSorcerer-Enhanced.exe`.
+4. Start `ShadowSorcerer-Enhanced.exe`.
 
 On first start the program writes `shadow-sorcerer-enhanced.ini` next to the
 exe. All settings are in that file, each with a short explanation. Saved games
@@ -92,6 +100,10 @@ All keys of the original work (see the manual). Added by Shadow Sorcerer Enhance
 | Ctrl+F6 | CRT shader on/off (saved) |
 | Ctrl+F11 / Ctrl+F12 | Slower / faster emulated PC (saved) |
 | J | Journal (instead of the game's joystick calibration) |
+| Arrow keys, keypad | Move the pointer: slowly at first, faster while held |
+| Enter, keypad 5 | Left mouse button (Enter stays Enter while you type a savegame name) |
+| Backspace | Right mouse button (stays Backspace while you type) |
+| Shift + left click, middle button | On the overland map: the hex or time information in a window |
 
 In the journal: click, Space or Page Down for the next page, Page Up for the
 previous page, Left/Right for the other entries, Esc, J or the right mouse
@@ -99,7 +111,7 @@ button to close. The game waits meanwhile.
 
 ## Changes
 
-- **1.0.0** - First public release
+- **1.1.0** - First public release
 
 ## Building from source
 
@@ -146,5 +158,3 @@ the emulated CPU with Unicorn on random instructions.
 <img width="2560" height="1440" alt="ShadowSorcerer-Enhanced 2026-12-10 17-50-10-35" src="https://github.com/user-attachments/assets/2d727012-ccfa-445f-a2c5-eebb858d72c3" />
 
 
-
-<!-- screenshot -->

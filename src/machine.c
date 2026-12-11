@@ -357,6 +357,7 @@ static void audio_sync(Machine *m) {
         if (n > 4096) n = 4096;
         memset(syn, 0, (size_t)n * 2 * sizeof syn[0]);
         if (m->synth) synth_render(m->synth, syn, n, m->music_volume);
+        machine_opl3_render(m, syn, n);
         for (int k = 0; k < n; k++) {
             int16_t s[2];
             OPL3_GenerateResampled(&m->opl, s);
@@ -681,6 +682,7 @@ static void kbq_put(Machine *m, int scancode, int ext, int down) {
 }
 void machine_key(Machine *m, int scancode, int ext, int down) {
     if (machine_journal_input_key(m, scancode, ext, down)) return;
+    if (machine_keys_key(m, scancode, ext, down)) return;
     int code = scancode | (ext ? 0x100 : 0);
     int modifier = scancode == 0x2A || scancode == 0x36 || scancode == 0x1D || scancode == 0x38 || scancode == 0x3A || scancode == 0x45 || scancode == 0x46;
     if (down && !modifier) { m->typ_code = code; m->typ_next_us = m->time_us + m->typ_delay_us; }
@@ -730,6 +732,9 @@ void machine_mouse_abs(Machine *m, double fx, double fy) {
     if (moved || ogx != m->mouse_gx || ogy != m->mouse_gy) mouse_event(m, 1);
 }
 void machine_mouse_buttons(Machine *m, int buttons) {
+    m->host_buttons = buttons;
+    buttons |= m->kbm_buttons;   /* Enter / keypad 5 / Backspace held (keyboard=modern) */
+    buttons = machine_keys_buttons(m, buttons);   /* Shift+right / middle: the terrain panel */
     buttons = machine_journal_filter_buttons(m, buttons);
     int old = m->mouse_buttons;
     m->mouse_buttons = buttons;
@@ -913,7 +918,7 @@ int machine_raw_render;   /* tests: show the memory as it is now */
 int machine_render(Machine *m, uint32_t *rgba, int *w, int *h) {
     if (!m->disp_ok || machine_raw_render) {
         int r = render_now(m, rgba, w, h);
-        if (r) { machine_iteminfo_render(m, rgba, *w, *h); machine_heroinfo_render(m, rgba, *w, *h); machine_lore_render(m, rgba, *w, *h); machine_journal_render(m, rgba, *w, *h); }
+        if (r) { machine_iteminfo_render(m, rgba, *w, *h); machine_heroinfo_render(m, rgba, *w, *h); machine_lore_render(m, rgba, *w, *h); machine_keys_render(m, rgba, *w, *h); machine_journal_render(m, rgba, *w, *h); }
         return r;
     }
     *w = m->disp_w; *h = m->disp_h;
@@ -921,6 +926,7 @@ int machine_render(Machine *m, uint32_t *rgba, int *w, int *h) {
     machine_iteminfo_render(m, rgba, *w, *h);
     machine_heroinfo_render(m, rgba, *w, *h);
     machine_lore_render(m, rgba, *w, *h);
+    machine_keys_render(m, rgba, *w, *h);
     machine_journal_render(m, rgba, *w, *h);
     pointer_paint(m, rgba, *w, *h);
     return 1;
@@ -948,7 +954,7 @@ static void service_events(Machine *m) {
 }
 
 void machine_run(Machine *m, double us) {
-    if (m->journal) return;   /* the game waits while the journal is open */
+    if (m->journal || m->hx_open) return;   /* the game waits while the journal or the terrain panel is open */
     double end = m->time_us + us;
     CPU *c = &m->cpu;
     while (m->time_us < end && !m->exited) {
@@ -956,6 +962,7 @@ void machine_run(Machine *m, double us) {
         machine_journal_tick(m);
         if (m->journal) break;
         machine_amiga_tick(m);
+        machine_opl3_tick(m);
         deliver_irq(m);
         double next = end;
         {   /* the monitor: start address at the retrace, then the lines as the beam passes them */
@@ -1088,6 +1095,7 @@ void machine_destroy(Machine *m) {
     if (!m) return;
     for (int i = 0; i < MAX_FILES; i++) if (m->files[i].f) fclose(m->files[i].f);
     if (m->synth) { synth_silence(m->synth, m->time_us); synth_close(m->synth); }
+    if (m->op_synth) synth_close(m->op_synth);
     free(m->vram);
     free(m->disp);
     free(m->disp_work);

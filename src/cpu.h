@@ -56,7 +56,7 @@ struct CPU {
     uint64_t vram_writes;       /* bytes written to the VGA window */
     uint32_t watch_lin;         /* linear address to count executions of */
     uint64_t watch_hits;
-    uint32_t hook_lin[26];      /* linear addresses: call hook before executing them */
+    uint32_t hook_lin[32];      /* linear addresses: call hook before executing them */
     uint32_t hook_any;          /* nonzero when any is set */
     void (*hook)(void *host, CPU *c);
     /* trace ring of recent CS:IP (debugging) */

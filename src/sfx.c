@@ -238,3 +238,190 @@ void machine_amiga_frame(Machine *m, int *l, int *r) {
     *r += (int)((b0 + (b1 - b0) * f) * m->am_volume / 100);
     m->am_pos += (double)m->am_rate[t] / (m->audio_rate > 0 ? m->audio_rate : 44100);
 }
+
+/* ------------------------------------------------------------ OPL3 music
+ * music=opl3: the game runs as with SHADOW V A (its own AdLib music and
+ * effects), and our own pieces fill the silence, on their own emulated OPL3
+ * (oplmus.c, own instruments), each looped:
+ *  - on the overland map "Shadow over the Lands", once the game's map tune
+ *    (sequence 6) is over;
+ *  - inside a site "Halls of Shadow"; "Steel and Sorcery" while foes are
+ *    alive there (a fight; also after an encounter on the map, once the game's
+ *    encounter tune is over) is ready but off for now (OP_FIGHTS).
+ * Any tune of the game is heard first: the piece fades out and the right one
+ * comes back when that tune is over. Between pieces a short fade. */
+#include "oplmus.h"
+#include "opl3_theme.inc"
+
+#define OP_ACTORS 0x2968   /* GAME.EXE DS: actor records, 30 bytes; 0-3 heroes, 4-15 others */
+#define OP_ACTOR_SIZE 30
+#define OP_GAP_US 2.0e6     /* a pause between a tune of the game and our piece */
+#define OP_SITE_US 4.5e6    /* entering a site: the map piece fades (1.5 s), then 3 s of quiet */
+#define OP_FIGHTS 0        /* 1 = "Steel and Sorcery" while foes are alive in the site */
+
+void machine_opl3_init(Machine *m) {
+    m->opl3_music = 1;
+    if (!m->op_volume) m->op_volume = 100;
+    if (!m->op_theme) m->op_theme = oplmus_open(m->audio_rate > 0 ? m->audio_rate : 44100);
+    for (int i = 0; i < 8; i++) m->op_seq_us[i] = 8e6;
+    char p[1400]; snprintf(p, sizeof p, "%s/SSI.DAT", m->hostdir);
+    FILE *f = fopen(p, "rb");
+    if (f) {   /* how long the game's tunes last, from the player's SSI.DAT */
+        static uint8_t d[65536]; int len = (int)fread(d, 1, sizeof d, f); fclose(f);
+        for (int q = 1; q <= 7; q++) {
+            const uint8_t *smf; int sl;
+            if (oplmus_ssi_sequence(d, len, q, &smf, &sl)) continue;
+            double s = oplmus_smf_seconds(smf, sl);
+            if (s > 1 && s < 90) m->op_seq_us[q] = (s + 0.3) * 1e6;
+        }
+    }
+    m->op_tune_us = m->op_seq_us[6];
+    m->op_cur = -1;
+    machine_logf(m, 0, "OPL3: own pieces for the map (after its tune, %.1f s), the sites and fights\n", m->op_tune_us / 1e6);
+}
+
+static void op_fade(Machine *m, double s) {
+    if (m->op_theme && oplmus_playing(m->op_theme) && m->op_theme->fade_step == 0) oplmus_fade(m->op_theme, s);
+}
+
+void machine_opl3_sequence(Machine *m, int seq) {
+    if (!m->opl3_music || seq < 1 || seq > 7) return;
+    machine_logf(m, 1, "opl3: sequence %d\n", seq);
+    op_fade(m, 0.3);   /* the game's tune first, then a short pause */
+    m->op_hold_us = m->time_us + m->op_seq_us[seq] + OP_GAP_US;
+    if (seq == 6) m->op_inject = m->op_inject == 2 ? 2 : 0;   /* the game plays it itself */
+}
+
+/* foes alive in the site: actors 4-15 that are there, not dead (bit 7) and not retired (mode 6) */
+static int op_count_foes(const uint8_t *ds) {
+    int n = 0;
+    for (int i = 4; i < 16; i++) {
+        const uint8_t *a = ds + OP_ACTORS + i * OP_ACTOR_SIZE;
+        if (a[0] && !(a[0] & 0x80) && a[1] != 6) n++;
+    }
+    return n;
+}
+
+void machine_opl3_tick(Machine *m) {
+    if (!m->opl3_music || !m->op_theme || !m->jr_hook_lin) return;
+    const uint8_t *ds = m->mem + (m->jr_hook_lin - 0x4771 + 0xFDD0);
+    int phase = ds[0x2260] | (ds[0x2261] << 8);
+    if (phase != m->op_last_phase) {
+        machine_logf(m, 1, "opl3: phase %d\n", phase);
+        /* onto the map: the game plays its map tune (sequence 6) when coming
+         * from a site; the first map of a game gets it from us */
+        if (phase == 1 && m->time_us >= m->op_hold_us) {
+            m->op_hold_us = m->time_us + m->op_tune_us + OP_GAP_US;
+            if (m->op_last_phase != 2 && m->op_loop_lin && m->new_music) {   /* off: as the original, no tune here */
+                m->op_inject = 1; m->op_inject_at = m->time_us + 0.5e6;
+                if (m->op_synth) m->op_hold_us += 1.5e6;   /* the MT-32 driver first sends its setup */
+            }
+        }
+        /* into a site: a moment of quiet first */
+        if (phase == 2 && m->op_hold_us < m->time_us + OP_SITE_US) m->op_hold_us = m->time_us + OP_SITE_US;
+        m->op_last_phase = phase;
+    }
+    /* foes, steady for a second (no flapping while monsters appear or die) */
+    int foes = phase == 2 ? op_count_foes(ds) > 0 : 0;
+    if (foes != m->op_foes_seen) { m->op_foes_seen = foes; m->op_foes_since = m->time_us; }
+    if (foes != m->op_foes && m->time_us - m->op_foes_since >= 1e6) {
+        m->op_foes = foes;
+        machine_logf(m, 1, "opl3: %s\n", foes ? "foes in the site" : "no foes left");
+    }
+    /* the fight piece is off for now (Vincent, 2026-12-11): set OP_FIGHTS to 1 */
+    int want = !m->new_music ? -1 : phase == 1 ? 0 : phase == 2 ? (OP_FIGHTS && m->op_foes ? 2 : 1) : -1;
+    int playing = oplmus_playing(m->op_theme), fading = playing && m->op_theme->fade_step > 0;
+    if (want < 0) { op_fade(m, 1.5); return; }
+    if (playing && m->op_cur == want && !fading) return;
+    if (playing && !fading) { op_fade(m, want == 2 ? 0.6 : 1.5); return; }   /* the other piece out at once */
+    if (fading) return;
+    if (m->time_us < m->op_hold_us) return;               /* a tune of the game, or the pause */
+    static const uint8_t *const smf[2][3] = {{opl3_overworld, opl3_site, opl3_battle}, {mt32_overworld, mt32_site, mt32_battle}};
+    static const int len[2][3] = {{sizeof opl3_overworld, sizeof opl3_site, sizeof opl3_battle},
+                                  {sizeof mt32_overworld, sizeof mt32_site, sizeof mt32_battle}};
+    static const char *const name[3] = {"map", "site", "fight"};
+    int mt = m->op_synth != NULL;
+    oplmus_play(m->op_theme, smf[mt][want], len[mt][want], 1);
+    m->op_cur = want;
+    machine_logf(m, 1, "opl3: %s piece\n", name[want]);
+}
+
+#define OP_MAP_LOOP 0x68E6   /* GAME.EXE: start of the map loop (cmp word [9E14h],20h) */
+#define OP_PLAY_SEQ 0xD1DC   /* driver_play_sequence(seq), near, C */
+void machine_opl3_game_loaded(Machine *m, uint16_t load_seg) {
+    static const uint8_t loop_sig[] = {0x83, 0x3E, 0x14, 0x9E, 0x20, 0x75};
+    static const uint8_t seq_sig[] = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x0A, 0x80, 0x3E, 0x0C, 0x9E, 0x02};
+    uint32_t base = (uint32_t)load_seg << 4;
+    m->op_loop_lin = m->op_seq_lin = 0; m->cpu.hook_lin[29] = 0; m->op_inject = 0;
+    if (!m->opl3_music) return;
+    if (base + OP_PLAY_SEQ + 16 < MEM_SIZE && !memcmp(m->mem + base + OP_MAP_LOOP, loop_sig, sizeof loop_sig)
+        && !memcmp(m->mem + base + OP_PLAY_SEQ, seq_sig, sizeof seq_sig)) {
+        m->op_loop_lin = m->cpu.hook_lin[29] = base + OP_MAP_LOOP;
+        m->op_seq_lin = base + OP_PLAY_SEQ;
+        m->cpu.hook_any = 1;
+    }
+}
+
+/* at the start of a map loop pass: call driver_play_sequence(6) and come
+ * back here with every register as it was */
+int machine_opl3_hook(Machine *m, CPU *c) {
+    if (!m->op_loop_lin) return 0;
+    uint32_t lin = ((uint32_t)c->s[CS] << 4) + c->ip;
+    if (lin != m->op_loop_lin) return 0;
+    if (m->op_inject == 2) {   /* back from the call: drop its argument, restore */
+        m->op_inject = 0;
+        for (int i = 0; i < 8; i++) c->r[i] = m->op_save_r[i];
+        c->s[ES] = m->op_save_es; c->fl = m->op_save_fl;
+        return 0;
+    }
+    if (m->op_inject != 1 || m->time_us < m->op_inject_at || m->journal) return 0;
+    if (((uint32_t)c->s[CS] << 4) + OP_PLAY_SEQ != m->op_seq_lin) { m->op_inject = 0; return 0; }
+    for (int i = 0; i < 8; i++) m->op_save_r[i] = c->r[i];
+    m->op_save_es = c->s[ES]; m->op_save_fl = (uint16_t)c->fl;
+    uint16_t sp = (uint16_t)c->r[SP];
+    sp -= 2; mem_ww(c, cpu_lin(c, c->s[SS], sp), 6);         /* the argument */
+    sp -= 2; mem_ww(c, cpu_lin(c, c->s[SS], sp), c->ip);     /* returns here */
+    c->r[SP] = (c->r[SP] & 0xFFFF0000u) | sp;
+    c->ip = OP_PLAY_SEQ;
+    m->op_inject = 2;
+    machine_logf(m, 1, "opl3: the map tune for the first map\n");
+    return 1;
+}
+
+static void op_synth_out(void *ctx, const uint8_t *msg, int len) { synth_msg((Synth *)ctx, msg, len, 0); }
+
+void machine_mt32_theme_init(Machine *m, Synth *s) {
+    machine_opl3_init(m);
+    m->op_synth = s;
+    if (s && m->op_theme) { m->op_theme->ext = op_synth_out; m->op_theme->ext_ctx = s; }
+    machine_logf(m, 0, "MT-32: our own pieces on a second %s\n", s ? synth_name(s) : "(none)");
+}
+
+void machine_opl3_render(Machine *m, int32_t *mix, int n) {
+    if (m->op_synth) {   /* the sequencer drives the MT-32; its sound, at the fade level */
+        static int32_t tmp[64 * 2]; int16_t dummy[64 * 2];
+        while (n > 0) {
+            int k = n > 64 ? 64 : n;
+            int was = m->op_theme && oplmus_playing(m->op_theme);
+            if (was) oplmus_render(m->op_theme, dummy, k);
+            float g = m->op_theme ? oplmus_level(m->op_theme) : 0;
+            if (was && !oplmus_playing(m->op_theme)) m->op_tail = 44100;   /* let the notes die away unheard */
+            if (was || m->op_tail > 0) {
+                memset(tmp, 0, sizeof(int32_t) * 2 * (size_t)k);
+                synth_render(m->op_synth, tmp, k, 100);
+                for (int i = 0; i < k * 2; i++) mix[i] += (int32_t)(tmp[i] * g) * m->op_volume / 100;
+                if (!was) m->op_tail -= k;
+            }
+            mix += k * 2; n -= k;
+        }
+        return;
+    }
+    if (!m->op_theme || !oplmus_playing(m->op_theme)) return;
+    static int16_t buf[4096 * 2];
+    while (n > 0) {
+        int k = n > 4096 ? 4096 : n;
+        oplmus_render(m->op_theme, buf, k);
+        for (int i = 0; i < k * 2; i++) mix[i] += buf[i] * m->op_volume / 100;
+        mix += k * 2; n -= k;
+    }
+}

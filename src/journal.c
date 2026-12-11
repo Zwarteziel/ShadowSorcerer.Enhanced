@@ -38,8 +38,11 @@ typedef struct { int kind; const char *name, *text; } RefItem;
  * x and y are then far off screen, so it is still never hit), and at 5A1Ch
  * AX holds the row chosen. The rows' names need more room than the game has
  * free: while the menu is open they are lent the bytes of the About text
- * (DS:0316h, "Shadow Sorceror..Version UK(B) 1.0", 35 bytes), which are put
- * back as soon as menu_select returns. The Options menu is the original. */
+ * (DS:0316h, "Shadow Sorceror..Version UK(B) 1.0", 35 bytes) and of the
+ * messages after it ("Joystick Calibration:", 22 bytes, and "Ensure NUM LOCK
+ * key is on", 26 bytes, which speed.c keeps from being shown); the rows' names
+ * and then their near pointers go there, and are put back as soon as
+ * menu_select returns. The Options menu is the original. */
 #define MENU_RET_OFF 0x5A1C
 #define MENU_LIST_OFF 0x5A15
 #define BAR_DONE_OFF 0x0DC9
@@ -48,14 +51,18 @@ typedef struct { int kind; const char *name, *text; } RefItem;
 #define BAR_CASE3_OFF (0x5B25 + 2 * 3)
 #define DATA_SEG_OFF 0x0FDD
 #define EXTRAS_MENU 3
-#define EXTRAS_LIST 0x0B76        /* record 4: the near pointers of Extras' rows, then "" */
 #define EXTRAS_LABEL_OFF 0x0290   /* "Spells" */
 #define LENT_OFF 0x0316           /* the About text */
 #define LENT_LEN 35
+#define LENT_MENU (35 + 22 + 26 + 52)  /* the About text, "Joystick Calibration:", "Ensure NUM LOCK key is on",
+                                       * "WRITE DISK ERROR..." (no disk is written while the menu is open) */
+static const char disk_error_text[52] = "WRITE DISK ERROR\r Please check disk\r before retrying";
 #define EMPTY_OFF 0x02E7
 static const char about_text[LENT_LEN] = "Shadow Sorceror\r\rVersion UK(B) 1.0";
-static const char extras_rows[] = "Journal\0Bestiary\0Spell list";   /* 28 bytes with the last 0 */
-enum { ROW_JOURNAL, ROW_BESTIARY, ROW_SPELLS, EXTRAS_ROWS };
+/* Vincent: a line between the windows and the on/off settings */
+static const char extras_rows[] = "Journal\0Bestiary\0Spells\0--------------\0Hex info : off\0Time info: off\0New music: off";   /* 84 bytes with the last 0 */
+#define ROWS_LIST (LENT_OFF + 84)  /* the rows' near pointers, then "": 16 bytes, up to LENT_OFF + 100 (of 135) */
+enum { ROW_JOURNAL, ROW_BESTIARY, ROW_SPELLS, ROW_LINE, ROW_HEXINFO, ROW_TIMEINFO, ROW_NEWMUSIC, EXTRAS_ROWS };
 
 /* TEXT.DAT index -> journal entry */
 static const struct { int16_t text; int8_t entry; } refs[] = {
@@ -93,6 +100,7 @@ static const uint8_t menu_call_sig[] = {0xFF, 0x76, 0x06, 0xB8, 0x2A, 0x0B, 0x50
 
 static void hook(void *host, CPU *c) {
     Machine *m = (Machine *)host;
+    if (machine_opl3_hook(m, c)) return;
     int lore = machine_lore_hook(m, c);
     if (lore == 2) {   /* the wait before a site turn */
         machine_path_turn(m, c);
@@ -106,6 +114,7 @@ static void hook(void *host, CPU *c) {
     }
     if (lore) return;
     if (machine_heroinfo_hook(m, c)) return;
+    if (machine_keys_hook(m, c)) return;
     if (machine_path_hook(m, c)) return;
     if (machine_spells_hook(m, c)) return;
     if (machine_iteminfo_hook(m, c)) return;
@@ -113,6 +122,7 @@ static void hook(void *host, CPU *c) {
     if (((uint32_t)c->s[CS] << 4) + c->ip == m->am_seq_hook_lin) {   /* driver_play_sequence(seq) */
         uint32_t sp = cpu_lin(c, c->s[SS], (uint16_t)c->r[SP]);
         machine_amiga_sequence(m, (int16_t)mem_rw(c, sp + 2));
+        machine_opl3_sequence(m, (int16_t)mem_rw(c, sp + 2));
         return;
     }
     if (((uint32_t)c->s[CS] << 4) + c->ip == m->sfx_hook_lin) {   /* driver_resume_and_call(entry, arg) */
@@ -131,22 +141,41 @@ static void hook(void *host, CPU *c) {
         uint16_t menu = mem_rw(c, cpu_lin(c, c->s[SS], (uint16_t)(c->r[EBP] + 4)));
         if (menu != EXTRAS_MENU) return;
         if (here == m->jr_list_lin) {   /* lend the About text's bytes to the rows' names */
-            memcpy(m->jr_label_save, m->mem + ds + LENT_OFF, LENT_LEN);
+            memcpy(m->jr_label_save, m->mem + ds + LENT_OFF, LENT_MENU);
             memcpy(m->mem + ds + LENT_OFF, extras_rows, sizeof extras_rows);
             uint16_t at = LENT_OFF;
             for (int r = 0; r <= EXTRAS_ROWS; r++) {
                 uint16_t p = r < EXTRAS_ROWS ? at : EMPTY_OFF;
-                m->mem[ds + EXTRAS_LIST + 2 * r] = p & 0xFF; m->mem[ds + EXTRAS_LIST + 2 * r + 1] = p >> 8;
-                if (r < EXTRAS_ROWS) at += (uint16_t)strlen((const char *)m->mem + ds + at) + 1;
+                m->mem[ds + ROWS_LIST + 2 * r] = p & 0xFF; m->mem[ds + ROWS_LIST + 2 * r + 1] = p >> 8;
+                if (r < EXTRAS_ROWS) {
+                    char *s = (char *)m->mem + ds + at;
+                    size_t l = strlen(s);
+                    if ((r == ROW_HEXINFO && m->hx_on >= 2) || (r == ROW_TIMEINFO && m->hx_clock) || (r == ROW_NEWMUSIC && m->new_music))
+                        memcpy(s + l - 3, "on\0", 4);   /* "... off" -> "... on" (one 0 more) */
+                    at += (uint16_t)l + 1;
+                }
             }
-            c->r[EAX] = (c->r[EAX] & 0xFFFF0000u) | EXTRAS_LIST;
+            c->r[EAX] = (c->r[EAX] & 0xFFFF0000u) | ROWS_LIST;
             return;
         }
-        memcpy(m->mem + ds + LENT_OFF, m->jr_label_save, LENT_LEN);
+        memcpy(m->mem + ds + LENT_OFF, m->jr_label_save, LENT_MENU);
         switch ((int16_t)c->r[EAX]) {
         case ROW_JOURNAL: machine_logf(m, 0, "journal: chosen in the Extras menu\n"); machine_journal_open(m, 0); break;
         case ROW_BESTIARY: machine_reference_open(m, 3); break;
         case ROW_SPELLS: machine_reference_open(m, 2); break;
+        case ROW_HEXINFO:   /* the hover panel on the overland map on or off (Shift + left click stays) */
+            m->hx_on = m->hx_on >= 2 ? 1 : 2; m->hx_changed = 1;
+            machine_logf(m, 0, "keys: hex info %s (Extras menu)\n", m->hx_on >= 2 ? "on" : "off");
+            break;
+        case ROW_TIMEINFO:   /* the day and the hour on the time bar on or off */
+            m->hx_clock = !m->hx_clock; m->hx_changed = 1;
+            machine_logf(m, 0, "keys: time info %s (Extras menu)\n", m->hx_clock ? "on" : "off");
+            break;
+        case ROW_NEWMUSIC:   /* our own pieces on or off (adlib, cm32l/mt32 with Munt) */
+            m->new_music = !m->new_music; m->hx_changed = 1;
+            machine_logf(m, 0, "music: new music %s (Extras menu)%s\n", m->new_music ? "on" : "off",
+                         m->opl3_music ? "" : " - not with this music");
+            break;
         }
         c->r[EAX] |= 0xFFFF;   /* none of the Options rows */
         return;
@@ -225,6 +254,8 @@ void machine_journal_game_loaded(Machine *m, uint16_t load_seg) {
     machine_lore_game_loaded(m, load_seg);
     machine_heroinfo_game_loaded(m, load_seg);
     machine_numlock_game_loaded(m, load_seg);
+    machine_keys_game_loaded(m, load_seg);
+    machine_opl3_game_loaded(m, load_seg);
     m->cpu.hook_any = 1;
     if (lin + sizeof text_read_sig >= MEM_SIZE || memcmp(m->mem + lin, text_read_sig, sizeof text_read_sig)) {
         machine_logf(m, 0, "journal: GAME.EXE text reader not found; no journal\n");
@@ -244,6 +275,9 @@ void machine_journal_game_loaded(Machine *m, uint16_t load_seg) {
             !memcmp(m->mem + cs + BAR_COUNT_OFF, count_sig, 4) && !memcmp(m->mem + cs + BAR_GAP_OFF, gap_sig, 3) &&
             W(cs + BAR_CASE3_OFF) == 0x5B2F && W(table + 2 * 3) == EXTRAS_LABEL_OFF &&
             !memcmp(m->mem + ds + EXTRAS_LABEL_OFF, "Spells", 7) && !memcmp(m->mem + ds + LENT_OFF, about_text, LENT_LEN) &&
+            !memcmp(m->mem + ds + LENT_OFF + LENT_LEN, "Joystick Calibration:", 22) &&
+            !memcmp(m->mem + ds + LENT_OFF + LENT_LEN + 22, "Ensure NUM LOCK key is on", 26) &&
+            !memcmp(m->mem + ds + LENT_OFF + LENT_LEN + 48, disk_error_text, 52) &&
             m->mem[ds + EMPTY_OFF] == 0 && W(rec + 10 * 3) == 3 && W(rec + 10 * 4) == 4 && W(rec + 10 * 4 + 6) == 0) {
             memcpy(m->mem + ds + EXTRAS_LABEL_OFF, "Extras", 7);
             m->mem[cs + BAR_COUNT_OFF + 3] = 4;

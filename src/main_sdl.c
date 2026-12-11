@@ -30,6 +30,7 @@ typedef struct {
     int map_speed;        /* pace of the overland map, percent */
     int pathfinding;      /* 3 smart, 1 heroes only, 0 original */
     int keep_facing;      /* heroes keep their direction after a fight */
+    int keyboard_modern;  /* arrows/keypad move the pointer, Enter/keypad 5/Backspace click, the g fix */
     int fireball_target;  /* 1: a fireball bursts on the chosen point, not on a monster in its path */
     int spell_aim;        /* 1: charm/hold person, sleep and web take the clicked target */
     int fullscreen;
@@ -44,6 +45,7 @@ typedef struct {
     int volume;
     int mouse;
     int music;            /* MUSIC_* */
+    int new_music;        /* our own pieces on the map and in the sites (AdLib, Munt) */
     char mt32_device[128];
     char mt32_roms[1024];
     int mt32_rev0, mt32_model;   /* 0 cm32l, 1 mt32 */
@@ -56,12 +58,15 @@ typedef struct {
     char journal_seen[128];   /* the entries the game has referred to: "1,2,5" */
     int item_info;        /* a panel with the item's name and use beneath the item window */
     int spell_info, monster_info, hero_info;   /* the manual's descriptions of spells and monsters */
+    int time_info;        /* the day and the hour while the pointer is on the time bar */
+    int terrain_top;      /* hover panel at the top right instead of the bottom right */
+    int terrain_info;     /* Shift+right click / middle button on the overland map: what lies there */
     int panels_parchment;   /* the colour of the journal and info panels */
 } Config;
 /* the sound card the game is started with: SHADOW V R / V A / V */
-enum { MUSIC_MT32 = 0, MUSIC_ADLIB, MUSIC_PCSPEAKER, MUSIC_AMIGA, MUSIC_CM32L, MUSIC_AUTO, MUSIC_COUNT };
-static const char *music_names[] = {"mt32", "adlib", "pcspeaker", "ng", "cm32l", "auto"};   /* "amiga" (before 0.3.9) is read as "ng" */
-static const char *music_args[] = {"V R", "V A", "V", "V R", "V R", "V R"};   /* amiga: the MT-32 driver, whose MIDI goes nowhere */
+enum { MUSIC_MT32 = 0, MUSIC_ADLIB, MUSIC_PCSPEAKER, MUSIC_AMIGA, MUSIC_CM32L, MUSIC_AUTO, MUSIC_OPL3, MUSIC_COUNT };
+static const char *music_names[] = {"mt32", "adlib", "pcspeaker", "ng", "cm32l", "auto", "opl3"};   /* "amiga" (before 0.3.9) is read as "ng" */
+static const char *music_args[] = {"V R", "V A", "V", "V R", "V R", "V R", "V A"};   /* amiga: the MT-32 driver, whose MIDI goes nowhere */
 /* the sound effects with the MT-32 music */
 enum { MT32FX_AUTO = 0, MT32FX_CM32L, MT32FX_MT32, MT32FX_AMIGA };
 static const char *mt32fx_names[] = {"auto", "cm32l", "mt32", "ng"};   /* "amiga" likewise */
@@ -73,6 +78,7 @@ static void config_defaults(Config *c) {
     c->map_speed = 100;
     c->pathfinding = 3;
     c->keep_facing = 1;
+    c->keyboard_modern = 1;
     c->spell_aim = 1;
     c->width = 1280; c->height = 960;
     c->scale_mode = 2;
@@ -82,6 +88,7 @@ static void config_defaults(Config *c) {
     c->volume = 80;
     c->mouse = 1;
     c->music = MUSIC_AUTO;
+    c->new_music = 0;   /* Vincent: off in a new installation */
     strcpy(c->mt32_device, "emulated");
     c->mt32_rev0 = 1;
     c->mt32_model = 0;   /* CM-32L: the game's sound effects are its extra samples (rhythm keys 77 and up) */
@@ -92,6 +99,8 @@ static void config_defaults(Config *c) {
     c->panels_parchment = 1;
     c->monster_info = 1;
     c->hero_info = 1;
+    c->terrain_info = 1;   /* Vincent: hex info (hover) and time info off in a new installation */
+    c->time_info = 0;
     strcpy(c->mt32_effect_keys, "78:41 80:37 86:73 96:49 98:75 99:36");
     c->effects_volume = 25;
     c->amiga_volume = 50;
@@ -184,18 +193,24 @@ static void config_write(const char *path, const Config *c) {
     fprintf(f, "volume=%d\n\n", c->volume);
     fprintf(f, "[music]\n");
     fprintf(f, "; The music (and with it the sound effects):\n");
-    fprintf(f, ";   auto      = the first one there is of ng, cm32l, mt32, adlib\n");
+    fprintf(f, ";   auto      = the first that can play: ng (its files), cm32l, mt32 (their ROM\n");
+    fprintf(f, ";               files), otherwise adlib\n");
     fprintf(f, ";   ng        = the music and sound effects of shadow-sorcerer-NG (music made by\n");
     fprintf(f, ";               Nancy Sadkov with the AI music generator YuE, not the original's),\n");
     fprintf(f, ";               from your own files (see ng_dir)\n");
     fprintf(f, ";   cm32l     = Roland CM-32L / LAPC-I (needs its ROM files; plays the game's sound\n");
     fprintf(f, ";               effects too, on its extra samples)\n");
     fprintf(f, ";   mt32      = Roland MT-32 (needs its ROM files; sound effects: see mt32_effects)\n");
-    fprintf(f, ";   adlib     = AdLib FM music and effects\n");
+    fprintf(f, ";   adlib     = AdLib FM music and effects (needs no files)\n");
     fprintf(f, ";   pcspeaker = the PC speaker\n");
     fprintf(f, "; cm32l and mt32 take the other set of ROM files when theirs are missing, then adlib.\n");
     fprintf(f, "; With a MIDI port (mt32_device) they say which device is connected there.\n");
     fprintf(f, "music=%s\n", music_names[c->music]);
+    fprintf(f, "; 1 = new music of our own with adlib, cm32l and mt32 (emulated with Munt): on the\n");
+    fprintf(f, "; overland map after the game's own map tune, and inside the sites (where the\n");
+    fprintf(f, "; original is silent). 0 = only the music of the original. Extras > New music\n");
+    fprintf(f, "; in the game switches it.\n");
+    fprintf(f, "new_music=%d\n", c->new_music);
     fprintf(f, "; Where the MT-32 music goes: emulated (Munt, needs the MT-32 ROM files) or the name\n");
     fprintf(f, "; (or part of it) of a MIDI port, e.g. UM-ONE for a real MT-32. The MIDI ports of\n");
     fprintf(f, "; this PC are listed in " LOG_NAME ".\n");
@@ -238,7 +253,17 @@ static void config_write(const char *path, const Config *c) {
     fprintf(f, "effects_volume=%d\n\n", c->effects_volume);
     fprintf(f, "[input]\n");
     fprintf(f, "; 1 = the Windows mouse moves the game's pointer.\n");
-    fprintf(f, "mouse=%d\n\n", c->mouse);
+    fprintf(f, "mouse=%d\n", c->mouse);
+    fprintf(f, "; Playing with the keyboard. modern: the arrow keys and the keypad move the\n");
+    fprintf(f, "; pointer, slowly at first and faster while held; Enter and keypad 5 are the\n");
+    fprintf(f, "; left mouse button, Backspace the right one (hold them to drag). While you type\n");
+    fprintf(f, "; a savegame name, Enter and Backspace stay keys. Keypad minus and plus click as\n");
+    fprintf(f, "; before. The letter keys stay as in the manual (h melee, r ranged, s cast,\n");
+    fprintf(f, "; i look, t take, c talk, w walk, p party move, a auto combat, g give, m memorize;\n");
+    fprintf(f, "; F1-F4 pick the hero they act on); g no longer also orders a melee attack.\n");
+    fprintf(f, "; original: as the original game (the pointer moves 4 pixels a step, only keypad\n");
+    fprintf(f, "; minus and plus click, g is followed by a melee order).\n");
+    fprintf(f, "keyboard=%s\n\n", c->keyboard_modern ? "modern" : "original");
     fprintf(f, "[journal]\n");
     fprintf(f, "; The journal entries of the manual. When the game says \"Read Journal Entry 2\",\n");
     fprintf(f, "; the entry follows on screen (1) or only on J (0). J opens the journal any time;\n");
@@ -263,8 +288,23 @@ static void config_write(const char *path, const Config *c) {
     fprintf(f, "; 1 = in the Party list (on the map at the refugees' camp: all heroes there)\n");
     fprintf(f, "; the hero under the pointer's values are shown beside the list.\n");
     fprintf(f, "hero_info=%d\n", c->hero_info);
+    fprintf(f, "; What lies on a hex of the overland map and how long the party needs to get\n");
+    fprintf(f, "; there. hover: shown in a corner of the screen while the pointer is\n");
+    fprintf(f, "; on the hex; Shift + left click (or the middle mouse button) also shows it in a\n");
+    fprintf(f, "; window, while the game waits. click: only the window. off: neither. A plain\n");
+    fprintf(f, "; left click still sends the party, a right click still scouts.\n");
+    fprintf(f, "; Extras > Hex info in the game switches between hover and click.\n");
+    fprintf(f, "terrain_info=%s\n", c->terrain_info >= 2 ? "hover" : c->terrain_info ? "click" : "off");
+    fprintf(f, "; Where the hover panel is: bottom (bottom right) or top (top right, under the\n");
+    fprintf(f, "; time bar). It moves to the left corner while the pointer is in its way.\n");
+    fprintf(f, "terrain_panel=%s\n", c->terrain_top ? "top" : "bottom");
+    fprintf(f, "; 1 = with the pointer on the time bar of the overland map, the same panel gives\n");
+    fprintf(f, "; the day and the hour. Extras > Time info in the game switches it.\n");
+    fprintf(f, "time_info=%d\n", c->time_info);
     fclose(f);
 }
+
+static Config ini_cfg;   /* the settings as read from the ini file, for writing it back */
 
 static void config_load(Config *c, const char *path) {
     FILE *f = fopen(path, "r");
@@ -301,7 +341,13 @@ static void config_load(Config *c, const char *path) {
         else if (!SDL_strcasecmp(k, "sound")) c->sound = atoi(v);
         else if (!SDL_strcasecmp(k, "volume")) c->volume = atoi(v);
         else if (!SDL_strcasecmp(k, "mouse")) c->mouse = atoi(v);
-        else if (!SDL_strcasecmp(k, "music")) { for (int i = 0; i < MUSIC_COUNT; i++) if (!SDL_strcasecmp(v, music_names[i])) c->music = i; if (!SDL_strcasecmp(v, "amiga")) c->music = MUSIC_AMIGA; }
+        else if (!SDL_strcasecmp(k, "keyboard")) c->keyboard_modern = SDL_strcasecmp(v, "original") && SDL_strcmp(v, "0");
+        else if (!SDL_strcasecmp(k, "music")) {
+            for (int i = 0; i < MUSIC_COUNT; i++) if (!SDL_strcasecmp(v, music_names[i])) c->music = i;
+            if (!SDL_strcasecmp(v, "amiga")) c->music = MUSIC_AMIGA;
+            if (c->music == MUSIC_OPL3) { c->music = MUSIC_ADLIB; c->new_music = 1; }   /* opl3 (1.1.0 drafts) = adlib + new music */
+        }
+        else if (!SDL_strcasecmp(k, "new_music")) c->new_music = atoi(v) != 0;
         else if (!SDL_strcasecmp(k, "mt32_device")) snprintf(c->mt32_device, sizeof c->mt32_device, "%s", v);
         else if (!SDL_strcasecmp(k, "mt32_roms")) snprintf(c->mt32_roms, sizeof c->mt32_roms, "%s", v);
         else if (!SDL_strcasecmp(k, "mt32_rev0")) c->mt32_rev0 = atoi(v);
@@ -322,6 +368,10 @@ static void config_load(Config *c, const char *path) {
         else if (!SDL_strcasecmp(k, "spell_info")) c->spell_info = atoi(v) != 0 && SDL_strcasecmp(v, "off");
         else if (!SDL_strcasecmp(k, "monster_info")) c->monster_info = atoi(v) != 0 && SDL_strcasecmp(v, "off");
         else if (!SDL_strcasecmp(k, "hero_info")) c->hero_info = atoi(v) != 0 && SDL_strcasecmp(v, "off");
+        else if (!SDL_strcasecmp(k, "time_info")) c->time_info = atoi(v) != 0;
+        else if (!SDL_strcasecmp(k, "terrain_panel")) c->terrain_top = !SDL_strcasecmp(v, "top");
+        else if (!SDL_strcasecmp(k, "terrain_info"))
+            c->terrain_info = !SDL_strcasecmp(v, "off") || !SDL_strcmp(v, "0") ? 0 : !SDL_strcasecmp(v, "click") ? 1 : 2;
         else if (!SDL_strcasecmp(k, "journal_seen")) snprintf(c->journal_seen, sizeof c->journal_seen, "%s", v);
     }
     fclose(f);
@@ -403,6 +453,27 @@ static int find_below(const char *root, const char *name, int depth, char *out, 
             snprintf(sub, sizeof sub, "%s/%s", root, list[i]);
             if (!SDL_GetPathInfo(sub, &info) || info.type != SDL_PATHTYPE_DIRECTORY) continue;
             found = find_below(sub, name, pass - 1, out, outsz);
+        }
+    SDL_free(list);
+    return found;
+}
+/* the game folder at or below root: a folder with both SHADOW.COM and GAME.EXE.
+ * Lets the program sit in the top folder of a GOG (GAME/SHADOW) or Steam
+ * (games/Shadow Sorcerer/GAME/SHADOW) installation; shallow folders first */
+static int find_game_below(const char *root, int depth, char *out, size_t outsz) {
+    char t[1600];
+    if (file_exists_ci(root, GAME_PROGRAM, t, sizeof t) && file_exists_ci(root, "GAME.EXE", t, sizeof t)) { snprintf(out, outsz, "%s", root); return 1; }
+    if (depth <= 0) return 0;
+    int n = 0;
+    char **list = SDL_GlobDirectory(root, NULL, 0, &n);
+    int found = 0;
+    for (int pass = 1; pass <= depth && !found; pass++)
+        for (int i = 0; list && i < n && !found; i++) {
+            char sub[1400]; SDL_PathInfo info;
+            if (list[i][0] == '.' || list[i][0] == '_') continue;
+            snprintf(sub, sizeof sub, "%s/%s", root, list[i]);
+            if (!SDL_GetPathInfo(sub, &info) || info.type != SDL_PATHTYPE_DIRECTORY) continue;
+            found = find_game_below(sub, pass - 1, out, outsz);
         }
     SDL_free(list);
     return found;
@@ -646,6 +717,7 @@ int main(int argc, char **argv) {
             config_write(a->ini_path, &a->cfg);
         }
     }
+    ini_cfg = a->cfg;   /* as in the ini file, before the command line and the game search */
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--fullscreen")) a->cfg.fullscreen = 1;
         else if (!strcmp(argv[i], "--window")) a->cfg.fullscreen = 0;
@@ -653,13 +725,20 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--cycles") && i + 1 < argc) a->cfg.cycles = atof(argv[++i]);
         else if (!strcmp(argv[i], "--music") && i + 1 < argc) { i++; for (int k = 0; k < MUSIC_COUNT; k++) if (!SDL_strcasecmp(argv[i], music_names[k]) || (k == MUSIC_AMIGA && !SDL_strcasecmp(argv[i], "amiga"))) a->cfg.music = k; }
     }
-    if (!a->cfg.gamedir[0]) {   /* the folder of this program, or one of the three above it */
+    if (!a->cfg.gamedir[0]) {   /* the folder of this program, one of the three above it,
+                                 * or a folder up to four levels below it (GOG / Steam top folder) */
         static const char *up[] = {"", "..", "../..", "../../.."};
-        char t[1400];
+        char t[1400]; int ok = 0;
         snprintf(a->cfg.gamedir, sizeof a->cfg.gamedir, "%s", a->base);
         for (size_t k = 0; k < sizeof up / sizeof up[0]; k++) {
             char d[1300]; snprintf(d, sizeof d, "%s%s", a->base, up[k]);
-            if (file_exists_ci(d, GAME_PROGRAM, t, sizeof t) && file_exists_ci(d, "GAME.EXE", t, sizeof t)) { snprintf(a->cfg.gamedir, sizeof a->cfg.gamedir, "%s", d); break; }
+            if (file_exists_ci(d, GAME_PROGRAM, t, sizeof t) && file_exists_ci(d, "GAME.EXE", t, sizeof t)) { snprintf(a->cfg.gamedir, sizeof a->cfg.gamedir, "%s", d); ok = 1; break; }
+        }
+        if (!ok) {
+            char b[1300]; snprintf(b, sizeof b, "%s", a->base);
+            size_t bl = strlen(b);
+            while (bl > 1 && (b[bl - 1] == '/' || b[bl - 1] == '\\')) b[--bl] = 0;
+            if (find_game_below(b, 4, t, sizeof t)) snprintf(a->cfg.gamedir, sizeof a->cfg.gamedir, "%s", t);
         }
     }
     size_t gl = strlen(a->cfg.gamedir);
@@ -679,7 +758,8 @@ int main(int argc, char **argv) {
             snprintf(msg, sizeof msg,
                 "Shadow Sorcerer was not found in:\n%s\n(%s is missing)\n\n"
                 "Put ShadowSorcerer-Enhanced.exe in the folder of the game (the folder with "
-                "SHADOW.COM, GAME.EXE and the .DAT files), or set gamedir= in %s.",
+                "SHADOW.COM and GAME.EXE), in a folder up to four levels above it (such as the "
+                "top folder of a GOG or Steam installation), or set gamedir= in %s.",
                 a->cfg.gamedir, need[k], INI_NAME);
             error_box(msg);
             return 1;
@@ -712,7 +792,7 @@ int main(int argc, char **argv) {
 
     /* music: the card the game is started with, and where the MT-32 music goes */
     Synth *synth = NULL;
-    char smsg[1600] = "", amiga_sfx[1400] = "", amiga_mus[1400] = "";
+    char smsg[1600] = "", sshort[160] = "", amiga_sfx[1400] = "", amiga_mus[1400] = "";
     {   /* the Amiga files (hurt.wav ... and title.ogg ...): in amiga_dir, the game
          * folder or a folder below either, or a shadow-sorcerer-NG folder next to the game */
         char cand[4][1400]; int n = 0;
@@ -724,7 +804,13 @@ int main(int argc, char **argv) {
             if (!amiga_mus[0]) find_below(cand[i], "overworld.ogg", 4, amiga_mus, sizeof amiga_mus);
         }
     }
-    if (a->cfg.music == MUSIC_AUTO)   /* ng, cm32l, mt32, adlib: the first one there is */
+    if (a->cfg.music == MUSIC_OPL3) a->cfg.music = MUSIC_ADLIB;   /* --music opl3 */
+    /* auto (Vincent): ng > cm32l > mt32 > adlib, each only when its files/ROMs are there.
+       cm32l asks Munt for a CM-32L and it falls back to MT-32 ROMs; no ROMs -> adlib below. */
+    int chosen = a->cfg.music;   /* for the start message: what the player asked for */
+    char missing[64] = "";
+    if (chosen == MUSIC_AMIGA && !amiga_mus[0]) snprintf(missing, sizeof missing, "NG: files not found. ");
+    if (a->cfg.music == MUSIC_AUTO)
         a->cfg.music = amiga_mus[0] ? MUSIC_AMIGA : MUSIC_CM32L;
     if (a->cfg.music == MUSIC_CM32L) { a->cfg.music = MUSIC_MT32; a->cfg.mt32_model = 0; }
     else if (a->cfg.music == MUSIC_MT32) a->cfg.mt32_model = 1;
@@ -733,19 +819,35 @@ int main(int argc, char **argv) {
         a->cfg.music = MUSIC_MT32; a->cfg.mt32_model = 0;
         if (amiga_sfx[0]) a->cfg.mt32_effects = MT32FX_AMIGA;   /* the effects that were found */
     }
+    static char theme_dir[1400];   /* Munt's ROM folder, for a second Munt with our own pieces */
     if (a->cfg.music == MUSIC_AMIGA) snprintf(smsg, sizeof smsg, "Music: NG, from %s", amiga_mus);
     else if (a->cfg.music == MUSIC_MT32) {
         char err[512] = "", dir[1400];
         const char *dev = a->cfg.mt32_device;
         if (!SDL_strcasecmp(dev, "emulated") || !dev[0]) {
             if (find_rom_dir(a->base, a->cfg.gamedir, a->cfg.mt32_roms, "mt32-roms", probe_mt32, NULL, dir, sizeof dir))
-                { synth_set_mt32_model(a->cfg.mt32_model); synth = synth_open(SYNTH_MT32EMU, dir, 44100, 0, err, sizeof err); }
+                { synth_set_mt32_model(a->cfg.mt32_model); synth = synth_open(SYNTH_MT32EMU, dir, 44100, 0, err, sizeof err);
+                  if (synth) snprintf(theme_dir, sizeof theme_dir, "%s", dir); }
             else snprintf(err, sizeof err, "no MT-32 ROM files found (folder mt32-roms)");
         } else synth = synth_open(SYNTH_PORT, dev, 44100, a->cfg.mt32_rev0, err, sizeof err);
         size_t l = strlen(smsg);
-        if (synth) snprintf(smsg + l, sizeof smsg - l, "Music: %s", synth_name(synth));
-        else { snprintf(smsg + l, sizeof smsg - l, "Music: %s - AdLib instead", err); a->cfg.music = MUSIC_ADLIB; }
-    } else snprintf(smsg, sizeof smsg, "Music: %s", a->cfg.music == MUSIC_ADLIB ? "AdLib (FM)" : "PC speaker");
+        if (synth) snprintf(smsg + l, sizeof smsg - l, "Music: %s%s%s", synth_name(synth), theme_dir[0] ? ", ROM files from " : "", theme_dir);
+        else {
+            snprintf(smsg + l, sizeof smsg - l, "Music: %s - ", err); a->cfg.music = MUSIC_ADLIB;
+            if (chosen == MUSIC_MT32 || chosen == MUSIC_CM32L)
+                snprintf(missing, sizeof missing, "%s: %s. ", chosen == MUSIC_CM32L ? "CM-32L" : "MT-32",
+                         !SDL_strcasecmp(dev, "emulated") || !dev[0] ? "ROMs not found" : "MIDI port not found");
+        }
+    }
+    if (a->cfg.music == MUSIC_ADLIB) { size_t l = strlen(smsg); snprintf(smsg + l, sizeof smsg - l, "Music: AdLib (FM)"); }
+    else if (a->cfg.music == MUSIC_PCSPEAKER) snprintf(smsg, sizeof smsg, "Music: PC speaker");
+    /* on screen only the mode that plays (Vincent); the details go to the log */
+    /* Vincent: what was missing of an explicit choice first, and whether the new music is on where it can play */
+    int nm = a->cfg.music == MUSIC_ADLIB || (a->cfg.music == MUSIC_MT32 && theme_dir[0]);
+    snprintf(sshort, sizeof sshort, "%sMusic: %s%s", missing, a->cfg.music == MUSIC_AMIGA ? "NG"
+             : a->cfg.music == MUSIC_ADLIB ? "AdLib" : a->cfg.music == MUSIC_PCSPEAKER ? "PC speaker"
+             : synth && synth_kind(synth) == SYNTH_PORT ? "MIDI port" : synth && strstr(synth_name(synth), "CM-32L") ? "CM-32L" : "MT-32",
+             !nm ? "" : a->cfg.new_music ? ", New music: on" : ", New music: off");
 
     MachineConfig mc = {0};
     mc.hostdir = a->cfg.gamedir;
@@ -766,15 +868,20 @@ int main(int argc, char **argv) {
     a->m->ips = a->cfg.cycles / 1000.0;
     a->m->music_volume = a->cfg.music_volume;
     a->m->jr_auto = a->cfg.journal_auto;
+    a->m->new_music = a->cfg.new_music;
     a->m->ii_enabled = a->cfg.item_info;
     a->m->lore_spells = a->cfg.spell_info;
     machine_panel_parchment = a->cfg.panels_parchment;
     a->m->lore_monsters = a->cfg.monster_info;
     a->m->hi_enabled = a->cfg.hero_info;
+    a->m->hx_on = a->cfg.terrain_info;
+    a->m->hx_top = a->cfg.terrain_top;
+    a->m->hx_clock = a->cfg.time_info;
     a->m->move_speed = a->cfg.move_speed;
     a->m->map_speed = a->cfg.map_speed;
     a->m->pathfinding = a->cfg.pathfinding;
     a->m->keep_facing = a->cfg.keep_facing;
+    a->m->kbd_modern = a->cfg.keyboard_modern;
     a->m->fireball_target = a->cfg.fireball_target;
     a->m->spell_aim = a->cfg.spell_aim;
     a->m->sfx_volume = a->cfg.effects_volume;
@@ -786,7 +893,14 @@ int main(int argc, char **argv) {
         a->m->amiga_music = 1;
         a->m->sfx_mode = ns >= 5 ? SFX_AMIGA : SFX_SYNTH;   /* no effects found: the MT-32 driver's (unheard) */
         machine_logf(a->m, 0, "Amiga: %d music tracks, %d sound effects\n", nm, ns);
+    } else if (a->cfg.music == MUSIC_ADLIB) {   /* the game's AdLib music and effects, our pieces on OPL3 */
+        machine_opl3_init(a->m);
     } else if (a->cfg.music == MUSIC_MT32) {   /* the sound effects with the MT-32 music */
+        if (theme_dir[0]) {   /* Munt: our own pieces on a second one, as with opl3 (Vincent) */
+            char err[256];
+            Synth *ts = synth_open(SYNTH_MT32EMU, theme_dir, 44100, 0, err, sizeof err);
+            if (ts) machine_mt32_theme_init(a->m, ts);
+        }
         const char *dev = a->cfg.mt32_device;
         int emulated = !SDL_strcasecmp(dev, "emulated") || !dev[0];
         int cm32l = emulated ? strstr(synth_name(synth), "CM-32L") != NULL : a->cfg.mt32_model == 0;
@@ -808,7 +922,7 @@ int main(int argc, char **argv) {
         if (*p) p++;
     }
     a->frame = calloc(640 * 480, 4);
-    set_status(a, smsg); a->status_until = SDL_GetTicks() + 5000;
+    set_status(a, sshort); a->status_until = SDL_GetTicks() + 5000;
     a->tempo_t0 = SDL_GetTicks();
     update_title(a);
 
@@ -864,6 +978,7 @@ int main(int argc, char **argv) {
                     }
                     break;
                 }
+                a->m->host_shift = (SDL_GetModState() & SDL_KMOD_SHIFT) != 0;
                 if (e.key.repeat) break; /* the emulated BIOS repeats held keys itself */
                 int xt = sdl_to_xt(sc);
                 if (xt) send_key(a, xt, down);
@@ -882,6 +997,7 @@ int main(int argc, char **argv) {
                 if (!a->cfg.mouse) break;
                 int bit = e.button.button == SDL_BUTTON_LEFT ? 1 : (e.button.button == SDL_BUTTON_RIGHT ? 2 : (e.button.button == SDL_BUTTON_MIDDLE ? 4 : 0));
                 if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) mouse_btn |= bit; else mouse_btn &= ~bit;
+                a->m->host_shift = (SDL_GetModState() & SDL_KMOD_SHIFT) != 0;
                 machine_mouse_buttons(a->m, mouse_btn);
                 break;
             }
@@ -904,6 +1020,23 @@ int main(int argc, char **argv) {
         double dt = (now - last) / freq;
         last = now;
         if (dt > 0.1) dt = 0.1;
+        machine_keys_tick(a->m, dt);
+        if (a->m->hx_changed) {   /* Hex info switched in the Extras menu: keep it in the ini */
+            a->m->hx_changed = 0;
+            a->cfg.terrain_info = ini_cfg.terrain_info = a->m->hx_on;
+            a->cfg.time_info = ini_cfg.time_info = a->m->hx_clock;
+            a->cfg.new_music = ini_cfg.new_music = a->m->new_music;
+            config_write(a->ini_path, &ini_cfg);
+        }
+        if (a->m->kbm_moved) {   /* the Windows pointer follows, so the mouse goes on from there */
+            a->m->kbm_moved = 0;
+            if (a->cfg.mouse && a->dst.w > 0 && (SDL_GetWindowFlags(a->win) & SDL_WINDOW_MOUSE_FOCUS)) {
+                float d = SDL_GetWindowPixelDensity(a->win);
+                if (d <= 0) d = 1;
+                SDL_WarpMouseInWindow(a->win, (float)((a->dst.x + a->m->mouse_gfx / 320.0 * a->dst.w) / d),
+                                      (float)((a->dst.y + a->m->mouse_gfy / 200.0 * a->dst.h) / d));
+            }
+        }
         machine_run(a->m, dt * 1e6);
         synth_sync_clock(a->m->synth, a->m->time_us);
 
