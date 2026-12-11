@@ -54,6 +54,9 @@ _Controls_
 - **Keyboard play**: The pointer speeds up while an arrow key is held, Enter and keypad 5 act as the left mouse button and Backspace as the right one. `keyboard=original` gives the 1991 controls back.
 
 
+##
+<img width="2560" height="1440" alt="ShadowSorcerer-Enhanced 2026-12-10 17-56-28-94" src="https://github.com/user-attachments/assets/ae16f6ca-f755-4b61-80a6-d13175b64017" />
+
 ## Installation
 
 1. Unzip `ShadowSorcerer-Enhanced-1.1.0.zip` into the top folder of your
