@@ -34,20 +34,20 @@ _Sound_
 - (Optional) The awesome music and sound effects of [shadow-sorcerer-NG](https://nancygold.itch.io/shadow-sorcerer), from your own copy of its files
 
 _Information_
-- **A Journal**: When the game says "Read Journal Entry 2", the entry follows on screen. `J` opens it.
-- **A Bestiary and spell list**: Select Extras > Bestiary or Extras > Spell list in the game's options menu to see these.
-- **Item information**: A panel beneath the item window names the item, says what it does and gives its weight.
-- **Spell descriptions**: A right click on a spell in the Cast or Memorize menu.
-- **Monster information**: A right click on a monster shows information about its hit points and armour class etc.
-- **Hero values**: Hovering over a Companion's name in the Party list shows their abilities, hit points and weapons etc.
-- **Hex info**: On the overland map, a panel describes the terrain and travel time to a tile. (Extras > Hex info).
-- **Time info**: The day and hour when the pointer is on the time bar. Off by default; (Extras > Time info).
+- A Journal: When the game says "Read Journal Entry 2", the entry follows on screen. `J` opens it.
+- A Bestiary and spell list: Select Extras > Bestiary or Extras > Spell list in the game's options menu to see these.
+- Item information: A panel beneath the item window names the item, says what it does and gives its weight.
+- Spell descriptions: A right click on a spell in the Cast or Memorize menu.
+- Monster information: A right click on a monster shows information about its hit points and armour class etc.
+- Hero values: Hovering over a Companion's name in the Party list shows their abilities, hit points and weapons etc.
+- Hex info: On the overland map, a panel describes the terrain and travel time to a tile. (Extras > Hex info).
+- Time info: The day and hour when the pointer is on the time bar. Off by default; (Extras > Time info).
 
 _Gameplay_
-- **Pathfinding**: Companions and enemies find their way around walls, pillars and each other.
-- **Aimed spells**: Charm Person, Hold Person, Sleep and Web affect the monster you click, true to AD&D 2e rules.
-- **Fire Ball**: Bursts on the first monster in its path, as in the rules, or optionally on the point you chose. Burn stuff.
-- **Movement speed**: Heroes, monsters and spells in the dungeons, towns and battlefields can move faster or slower.
+- Pathfinding: Companions and enemies find their way around walls, pillars and each other.
+- Aimed spells: Charm Person, Hold Person, Sleep and Web affect the monster you click, true to AD&D 2e rules.
+- Fire Ball: Bursts on the first monster in its path, as in the rules, or optionally on the point you chose. Burn stuff.
+- Movement speed: Heroes, monsters and spells in the dungeons, towns and battlefields can move faster or slower.
 - The "Ensure NUM LOCK key is on" message at the start is skipped.
 
 _Controls_
