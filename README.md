@@ -31,7 +31,7 @@ _Sound_
 - Sound effects play on the extra samples of the CM-32L; on an MT-32 they use its drum kit instead
 - AdLib music and effects (Nuked-OPL3), and the PC speaker
 - (Optional) New music for the map and dungeons. Off by default; Use Extras > New music to switch it on.
-- (Optional) The awesome music and sound effects of [shadow-sorcerer-NG](https://nancygold.itch.io/shadow-sorcerer), from your own copy of its files
+- (Optional) The awesome music and sound effects of NancyGold's [excellent version](https://nancygold.itch.io/shadow-sorcerer), from your own copy of its files
 
 _Information_
 - A Journal: When the game says "Read Journal Entry 2", the entry follows on screen. `J` opens it.
