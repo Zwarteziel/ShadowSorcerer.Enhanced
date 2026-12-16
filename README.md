@@ -24,7 +24,6 @@ handles the window, scaling and sound.
 _Graphics_
 - CRT shaders from DOSBox Staging 0.83 give the picture the look of a VGA monitor of the time
 - Window or full screen, with the original 4:3 aspect ratio and *sharp*, *nearest* or *linear* scaling
-- The mouse pointer no longer flickers, and stays on top of the added panels
 
 _Sound_
 - Roland MT-32 and CM-32L music, emulated with Munt (you need the ROM files), or a real machine
@@ -71,8 +70,8 @@ _Controls_
    finds the ROMs of DOSBox Staging (`%LOCALAPPDATA%\DOSBox\mt32-roms`). Without
    ROM files the game plays AdLib music.
    
-3. _**Optional**_: for the music and sound effects of shadow-sorcerer-NG: download
-   [shadow-sorcerer-NG](https://nancygold.itch.io/shadow-sorcerer) and copy its
+3. _**Optional**_: for the music and sound effects of NancyGold's remake: download
+   [her version](https://nancygold.itch.io/shadow-sorcerer) and copy its
    `music` and `sfx` folders into the game folder, for instance as `ng\music` and
    `ng\sfx`. The program looks for them in the game folder and its subfolders, or
    in a folder set with `ng_dir=` in the ini file. 
