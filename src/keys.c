@@ -22,7 +22,7 @@
  * Version UK(B) 1.0"); a line with our version is added while it is open: the
  * text is written over the strings after it (not shown meanwhile) on entry of
  * message_box (4918h) and put back once it is drawn (498Ah). */
-#include "machine.h"
+#include "ss.h"
 #include "version.h"
 #include <string.h>
 #include <math.h>
@@ -58,10 +58,10 @@ static uint8_t about_saved[ABOUT_SAVE];
 
 void machine_keys_game_loaded(Machine *m, uint16_t load_seg) {
     uint32_t base = (uint32_t)load_seg << 4;
-    m->about_entry_lin = m->about_drawn_lin = 0;
+    S.about_entry_lin = S.about_drawn_lin = 0;
     m->cpu.hook_lin[26] = m->cpu.hook_lin[27] = 0;
-    m->about_active = 0;
-    if (m->kbd_modern) {
+    S.about_active = 0;
+    if (S.kbd_modern) {
         uint32_t at = base + G_KEY_OFF;
         if (at + sizeof g_key_sig < MEM_SIZE && !memcmp(m->mem + at, g_key_sig, sizeof g_key_sig)) {
             memcpy(m->mem + at, g_key_new, sizeof g_key_new);
@@ -69,36 +69,35 @@ void machine_keys_game_loaded(Machine *m, uint16_t load_seg) {
         } else machine_logf(m, 0, "keys: 'g' code not found; left as it is\n");
     }
     uint32_t ds = base + ((uint32_t)DS_PARA << 4);
-    m->hx_open = 0;
-    m->hx_ds = ds + 0x2C92 + 700 < MEM_SIZE ? ds : 0;
+    S.hx_open = 0;
+    S.hx_ds = ds + 0x2C92 + 700 < MEM_SIZE ? ds : 0;
     machine_keys_hx_game_loaded(m, load_seg);
     if (base + MSGBOX_OFF + sizeof msgbox_sig < MEM_SIZE && !memcmp(m->mem + base + MSGBOX_OFF, msgbox_sig, sizeof msgbox_sig) &&
         ds + ABOUT_OFF + ABOUT_SAVE < MEM_SIZE && m->mem[ds + MSG_TABLE] == (ABOUT_OFF & 0xFF) && m->mem[ds + MSG_TABLE + 1] == (ABOUT_OFF >> 8) &&
         !memcmp(m->mem + ds + ABOUT_OFF, about_orig, sizeof about_orig)) {
-        m->about_entry_lin = m->cpu.hook_lin[26] = base + MSGBOX_OFF;
-        m->about_drawn_lin = m->cpu.hook_lin[27] = base + MSGDRAWN_OFF;
-        m->cpu.hook_any = 1;
+        S.about_entry_lin = m->cpu.hook_lin[26] = base + MSGBOX_OFF;
+        S.about_drawn_lin = m->cpu.hook_lin[27] = base + MSGDRAWN_OFF;
     } else machine_logf(m, 0, "keys: About text not found; version line left out\n");
 }
 
 int machine_keys_hook(Machine *m, CPU *c) {
     if (machine_keys_mainloop(m, c)) return 1;
     uint32_t lin = ((uint32_t)c->s[CS] << 4) + c->ip;
-    if (!lin || (lin != m->about_entry_lin && lin != m->about_drawn_lin)) return 0;
+    if (!lin || (lin != S.about_entry_lin && lin != S.about_drawn_lin)) return 0;
     uint32_t ds = (uint32_t)c->s[DS] << 4;
-    if (lin == m->about_entry_lin) {
+    if (lin == S.about_entry_lin) {
         uint32_t sp = cpu_lin(c, c->s[SS], (uint16_t)c->r[SP]);
         int id = mem_rw(c, sp + 4);
-        if (id == 0 && !m->about_active && !memcmp(m->mem + ds + ABOUT_OFF, about_orig, sizeof about_orig)) {
+        if (id == 0 && !S.about_active && !memcmp(m->mem + ds + ABOUT_OFF, about_orig, sizeof about_orig)) {
             memcpy(about_saved, m->mem + ds + ABOUT_OFF, ABOUT_SAVE);
             memcpy(m->mem + ds + ABOUT_OFF, about_new, sizeof about_new);
-            m->about_active = 1;
+            S.about_active = 1;
         }
         return 1;
     }
-    if (m->about_active) {   /* drawn: the strings after it back */
+    if (S.about_active) {   /* drawn: the strings after it back */
         memcpy(m->mem + ds + ABOUT_OFF, about_saved, ABOUT_SAVE);
-        m->about_active = 0;
+        S.about_active = 0;
     }
     return 1;
 }
@@ -125,24 +124,24 @@ static void step(Machine *m, double dx, double dy) {
     if (x < 0) x = 0; if (x > 319.5) x = 319.5;
     if (y < 0) y = 0; if (y > 199.5) y = 199.5;
     machine_mouse_abs(m, x / 320.0, y / 200.0);
-    m->kbm_moved = 1;
+    S.kbm_moved = 1;
 }
 
 /* 1 = the key was taken for the pointer */
 int machine_keys_key(Machine *m, int sc, int ext, int down) {
-    if (m->hx_open && down && sc != 0x2A && sc != 0x36) { m->hx_open = 0; m->hx_swallow_key = sc; return 1; }   /* any key closes the terrain panel */
-    if (!down && m->hx_swallow_key == sc) { m->hx_swallow_key = 0; return 1; }
-    if (!m->kbd_modern) return 0;
+    if (S.hx_open && down && sc != 0x2A && sc != 0x36) { S.hx_open = 0; S.hx_swallow_key = sc; return 1; }   /* any key closes the terrain panel */
+    if (!down && S.hx_swallow_key == sc) { S.hx_swallow_key = 0; return 1; }
+    if (!S.kbd_modern) return 0;
     int d = dir_of(sc);
     if (d) {
         int bit = 1 << ((sc - 0x47) + (ext ? 11 : 0));
         if (down) {
-            if (!(m->kbm_keys & bit)) {
-                if (!m->kbm_keys) m->kbm_held_s = 0;
-                m->kbm_keys |= bit;
+            if (!(S.kbm_keys & bit)) {
+                if (!S.kbm_keys) S.kbm_held_s = 0;
+                S.kbm_keys |= bit;
                 step(m, (d & KD_RIGHT ? 1 : 0) - (d & KD_LEFT ? 1 : 0), (d & KD_DOWN ? 1 : 0) - (d & KD_UP ? 1 : 0));
             }
-        } else m->kbm_keys &= ~bit;
+        } else S.kbm_keys &= ~bit;
         return 1;
     }
     /* the buttons: keypad 5 always; Enter and Backspace unless the game waits for typed text */
@@ -152,29 +151,29 @@ int machine_keys_key(Machine *m, int sc, int ext, int down) {
     else if (sc == 0x0E && !ext) { btn = 2; slot = 3; }
     if (!btn) return 0;
     if (down) {
-        if (m->kbm_click[slot]) return 1;   /* the BIOS-style repeat of a held key */
+        if (S.kbm_click[slot]) return 1;   /* the BIOS-style repeat of a held key */
         int typing = m->time_us - m->kb_wait_us < 150000.0;
         if (btn && sc != 0x4C && typing) return 0;
-        m->kbm_click[slot] = btn;
+        S.kbm_click[slot] = btn;
     } else {
-        if (!m->kbm_click[slot]) return 0;
-        m->kbm_click[slot] = 0;
+        if (!S.kbm_click[slot]) return 0;
+        S.kbm_click[slot] = 0;
     }
     int b = 0;
-    for (int i = 0; i < 4; i++) b |= m->kbm_click[i];
-    m->kbm_buttons = b;
-    machine_mouse_buttons(m, m->host_buttons);
+    for (int i = 0; i < 4; i++) b |= S.kbm_click[i];
+    S.kbm_buttons = b;
+    machine_mouse_buttons(m, S.host_buttons);
     return 1;
 }
 
 /* every frame: dt in real seconds; 1 = the pointer moved */
 int machine_keys_tick(Machine *m, double dt) {
-    if (!m->kbd_modern || !m->kbm_keys) return 0;
+    if (!S.kbd_modern || !S.kbm_keys) return 0;
     int d = 0;
-    for (int i = 0; i < 22; i++) if (m->kbm_keys & (1 << i)) d |= dir_of(0x47 + (i % 11));
-    m->kbm_held_s += dt;
+    for (int i = 0; i < 22; i++) if (S.kbm_keys & (1 << i)) d |= dir_of(0x47 + (i % 11));
+    S.kbm_held_s += dt;
     /* 50 pixels a second for precise aim, after 0.2 s rising to 400 in 0.6 s */
-    double t = m->kbm_held_s - 0.2, v = 50;
+    double t = S.kbm_held_s - 0.2, v = 50;
     if (t > 0) v += 350 * (t > 0.6 ? 1.0 : t / 0.6);
     double dx = (d & KD_RIGHT ? 1 : 0) - (d & KD_LEFT ? 1 : 0), dy = (d & KD_DOWN ? 1 : 0) - (d & KD_UP ? 1 : 0);
     if (dx && dy) { dx *= 0.7071; dy *= 0.7071; }
@@ -237,7 +236,7 @@ static void game_pointer(Machine *m, int *x, int *y) {
 
 /* the text for the hex under the pointer; 0 = not on a hex */
 static int hx_text(Machine *m, char *title, int tsz, char line[][40], int *n, int full) {
-    uint32_t ds = m->hx_ds;
+    uint32_t ds = S.hx_ds;
     int mx, my;
     game_pointer(m, &mx, &my);
     if (my <= 8) return 0;
@@ -287,72 +286,71 @@ static int hx_text(Machine *m, char *title, int tsz, char line[][40], int *n, in
 }
 
 static int on_map(Machine *m) {
-    return m->hx_on && m->hx_ds && !m->journal && !m->lore_open && m->mem[m->hx_ds + PHASE] == 1;
+    return S.hx_on && S.hx_ds && !S.journal && !S.lore_open && m->mem[S.hx_ds + PHASE] == 1;
 }
 
 /* GAME.EXE's main loop came by (slot 28) */
 int machine_keys_mainloop(Machine *m, CPU *c) {
     uint32_t lin = ((uint32_t)c->s[CS] << 4) + c->ip;
-    if (!lin || lin != m->hx_loop_lin) return 0;
-    m->hx_loop_us = m->time_us;
+    if (!lin || lin != S.hx_loop_lin) return 0;
+    S.hx_loop_us = m->time_us;
     return 1;
 }
 
 void machine_keys_hx_game_loaded(Machine *m, uint16_t load_seg) {
     uint32_t at = ((uint32_t)load_seg << 4) + MAINLOOP_OFF;
-    m->hx_loop_lin = m->cpu.hook_lin[28] = 0;
-    m->hx_loop_us = -1e9;
+    S.hx_loop_lin = m->cpu.hook_lin[28] = 0;
+    S.hx_loop_us = -1e9;
     /* always: Extras can switch Hex info / Time info on later (they were off at the start) */
     if (at + sizeof mainloop_sig < MEM_SIZE && !memcmp(m->mem + at, mainloop_sig, sizeof mainloop_sig)) {
-        m->hx_loop_lin = m->cpu.hook_lin[28] = at;
-        m->cpu.hook_any = 1;
+        S.hx_loop_lin = m->cpu.hook_lin[28] = at;
     } else machine_logf(m, 0, "keys: main loop not found; hex and time info on hover off\n");
 }
 
 /* the buttons the game is to see (before the journal's filter) */
 int machine_keys_buttons(Machine *m, int buttons) {
-    int pressed = buttons & ~m->hx_prev;
-    m->hx_prev = buttons;
-    if (m->hx_open) {
-        if (pressed) { m->hx_open = 0; m->hx_swallow |= pressed; }
-    } else if (on_map(m) && ((pressed & 4) || ((pressed & 1) && m->host_shift))) {
-        if (hx_text(m, m->hx_title, sizeof m->hx_title, m->hx_line, &m->hx_n, 1)) {
-            int mx; game_pointer(m, &mx, &m->hx_y);
-            m->hx_open = 1;
-            m->hx_swallow |= pressed & 5;
-            machine_logf(m, 1, "terrain: %s / %s\n", m->hx_title, m->hx_n ? m->hx_line[0] : "");
+    int pressed = buttons & ~S.hx_prev;
+    S.hx_prev = buttons;
+    if (S.hx_open) {
+        if (pressed) { S.hx_open = 0; S.hx_swallow |= pressed; }
+    } else if (on_map(m) && ((pressed & 4) || ((pressed & 1) && S.host_shift))) {
+        if (hx_text(m, S.hx_title, sizeof S.hx_title, S.hx_line, &S.hx_n, 1)) {
+            int mx; game_pointer(m, &mx, &S.hx_y);
+            S.hx_open = 1;
+            S.hx_swallow |= pressed & 5;
+            machine_logf(m, 1, "terrain: %s / %s\n", S.hx_title, S.hx_n ? S.hx_line[0] : "");
         }
     }
-    m->hx_swallow &= buttons;
-    return buttons & ~m->hx_swallow;
+    S.hx_swallow &= buttons;
+    return buttons & ~S.hx_swallow;
 }
 
 void machine_keys_render(Machine *m, uint32_t *px, int w, int h) {
     if (w != 320 || h != 200) return;
-    if (m->hx_open) {
+    if (S.hx_open) {
         machine_font_load(m);
-        int cols = (int)strlen(m->hx_title);
-        for (int i = 0; i < m->hx_n; i++) if ((int)strlen(m->hx_line[i]) > cols) cols = (int)strlen(m->hx_line[i]);
+        int cols = (int)strlen(S.hx_title);
+        for (int i = 0; i < S.hx_n; i++) if ((int)strlen(S.hx_line[i]) > cols) cols = (int)strlen(S.hx_line[i]);
         if (cols > 36) cols = 36;
-        int W = cols * 8 + 20, H = 8 + 20 + 4 + m->hx_n * 8;
-        int X = (320 - W) / 2, Y = m->hx_y < 104 ? 196 - H : 12;   /* in the half away from the hex */
+        int W = cols * 8 + 20, H = 8 + 20 + 4 + S.hx_n * 8;
+        int X = (320 - W) / 2, Y = S.hx_y < 104 ? 196 - H : 12;   /* in the half away from the hex */
         machine_panel_frame(px, w, h, X, Y, W, H);
-        int len = (int)strlen(m->hx_title);
-        machine_panel_text(m, px, w, h, X + W / 2 - len * 4, Y + 10, m->hx_title, len, COL_HEAD);
-        for (int i = 0; i < m->hx_n; i++) {
-            int l = (int)strlen(m->hx_line[i]);
-            machine_panel_text(m, px, w, h, X + 10, Y + 22 + i * 8, m->hx_line[i], l > cols ? cols : l, COL_INK);
+        int len = (int)strlen(S.hx_title);
+        machine_panel_text(m, px, w, h, X + W / 2 - len * 4, Y + 10, S.hx_title, len, COL_HEAD);
+        for (int i = 0; i < S.hx_n; i++) {
+            int l = (int)strlen(S.hx_line[i]);
+            machine_panel_text(m, px, w, h, X + 10, Y + 22 + i * 8, S.hx_line[i], l > cols ? cols : l, COL_INK);
         }
         return;
     }
     /* hover: bottom right (or top right, under the time bar) */
-    if (!on_map(m) || m->time_us - m->hx_loop_us > 300000.0) return;
+    if (!on_map(m) || m->time_us - S.hx_loop_us > 300000.0) return;
     char title[40], line[2][40]; int n;
     int mx0, my0; game_pointer(m, &mx0, &my0);
     int clock = my0 <= 8 && mx0 >= 224;   /* on the time bar (224-319, 4 px an hour): the day and the hour */
-    if (clock ? !m->hx_clock : m->hx_on < 2) return;   /* Time info / Hex info, each on its own */
+    if (clock ? !S.hx_clock : S.hx_on < 2) return;   /* Time info / Hex info, each on its own */
     if (clock) {
-        int day = rw(m, m->hx_ds + DAY), hour = rw(m, m->hx_ds + HOUR), min = rw(m, m->hx_ds + MINUTE);
+        int day = rw(m, S.hx_ds + DAY), hour = rw(m, S.hx_ds + HOUR), min = rw(m, S.hx_ds + MINUTE);
         snprintf(title, sizeof title, "Day %d", day + 1);
         snprintf(line[0], sizeof line[0], hour >= 20 || hour <= 3 ? "%02d:%02d, night" : "%02d:%02d", hour, min);
         n = 1;
@@ -362,7 +360,7 @@ void machine_keys_render(Machine *m, uint32_t *px, int w, int h) {
      * does not change size from hex to hex */
     enum { COLS = 19 };
     int W = COLS * 8 + 12, H = 8 + 12 + 8 + 4;
-    int X = 318 - W, Y = m->hx_top ? 10 : 198 - H;
+    int X = 318 - W, Y = S.hx_top ? 10 : 198 - H;
     int mx, my; game_pointer(m, &mx, &my);
     if (!clock && mx >= X - 8 && my >= Y - 8 && my < Y + H + 8) X = 2;   /* the pointer is there: the other corner */
     machine_panel_frame(px, w, h, X, Y, W, H);

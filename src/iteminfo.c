@@ -22,7 +22,7 @@
  * An item record (16 bytes, the site table at DS:2468h): word id, word map,
  * x, y, mode, word weight (+0Ah), child, flags. The window itself: its
  * left edge and top (inside the frame) are the words DS:0C04h and DS:0C06h. */
-#include "machine.h"
+#include "ss.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -163,63 +163,63 @@ static int barred(uint8_t op, int kind) {
     return 0;
 }
 static void use_result(Machine *m, CPU *c) {
-    int kind = m->ii_use_kind;
-    uint8_t op = (uint8_t)m->ii_use_op;
-    int same = mem_rw(c, m->ii_use_act) == m->ii_use_op;
+    int kind = S.ii_use_kind;
+    uint8_t op = (uint8_t)S.ii_use_op;
+    int same = mem_rw(c, S.ii_use_act) == S.ii_use_op;
     const char *who = hero_name(kind);
-    m->ii_toast[0] = 0;
-    if (barred(op, kind)) snprintf(m->ii_toast, sizeof m->ii_toast, "%s can't use this weapon.", who);
-    else if ((op == 0x03 || op == 0x09) && same) snprintf(m->ii_toast, sizeof m->ii_toast, "%s already has a ranged weapon.", who);
-    else if ((op == 0x0E || op == 0x0F) && same) snprintf(m->ii_toast, sizeof m->ii_toast, "%s has no bow to load.", who);
-    else if (op == 0x10 && same) snprintf(m->ii_toast, sizeof m->ii_toast, "%s has no hoopak to load.", who);
-    if (m->ii_toast[0]) {
-        m->ii_toast_until = m->time_us + 2500000.0;
-        machine_logf(m, 0, "iteminfo: %s\n", m->ii_toast);
+    S.ii_toast[0] = 0;
+    if (barred(op, kind)) snprintf(S.ii_toast, sizeof S.ii_toast, "%s can't use this weapon.", who);
+    else if ((op == 0x03 || op == 0x09) && same) snprintf(S.ii_toast, sizeof S.ii_toast, "%s already has a ranged weapon.", who);
+    else if ((op == 0x0E || op == 0x0F) && same) snprintf(S.ii_toast, sizeof S.ii_toast, "%s has no bow to load.", who);
+    else if (op == 0x10 && same) snprintf(S.ii_toast, sizeof S.ii_toast, "%s has no hoopak to load.", who);
+    if (S.ii_toast[0]) {
+        S.ii_toast_until = m->time_us + 2500000.0;
+        machine_logf(m, 0, "iteminfo: %s\n", S.ii_toast);
     }
 }
 
 void machine_iteminfo_game_loaded(Machine *m, uint16_t load_seg) {
-    m->ii_active = 0;
+    S.ii_active = 0;
     for (int i = 0; i < II_HOOKS; i++) m->cpu.hook_lin[4 + i] = 0;
-    m->ii_lin_base = ((uint32_t)load_seg << 4);
+    S.ii_lin_base = ((uint32_t)load_seg << 4);
     int k = 4;
     for (size_t s = 0; s < sizeof sites / sizeof sites[0]; s++) {
-        uint32_t show = m->ii_lin_base + sites[s].show;
+        uint32_t show = S.ii_lin_base + sites[s].show;
         if (show + 2 >= MEM_SIZE || memcmp(m->mem + show, sites[s].sig, 2)) {
             machine_logf(m, 0, "iteminfo: item window %u not found\n", (unsigned)s);
             continue;
         }
         m->cpu.hook_lin[k++] = show;
-        m->cpu.hook_lin[k++] = m->ii_lin_base + sites[s].hide;
-        m->cpu.hook_lin[k++] = m->ii_lin_base + sites[s].exit;
+        m->cpu.hook_lin[k++] = S.ii_lin_base + sites[s].hide;
+        m->cpu.hook_lin[k++] = S.ii_lin_base + sites[s].exit;
     }
-    m->ii_ds_lin = ((uint32_t)(load_seg + 0x0FDD) << 4);
+    S.ii_ds_lin = ((uint32_t)(load_seg + 0x0FDD) << 4);
     m->cpu.hook_lin[HOOK_USE_ENTRY] = m->cpu.hook_lin[HOOK_USE_EXIT] = 0;
-    m->ii_use_act = 0; m->ii_toast_until = 0;
-    if (m->ii_lin_base + USE_EXIT + 8 < MEM_SIZE &&
-        !memcmp(m->mem + m->ii_lin_base + USE_ENTRY, use_entry_sig, sizeof use_entry_sig) &&
-        !memcmp(m->mem + m->ii_lin_base + USE_EXIT, use_exit_sig, sizeof use_exit_sig)) {
-        m->cpu.hook_lin[HOOK_USE_ENTRY] = m->ii_lin_base + USE_ENTRY;
-        m->cpu.hook_lin[HOOK_USE_EXIT] = m->ii_lin_base + USE_EXIT;
+    S.ii_use_act = 0; S.ii_toast_until = 0;
+    if (S.ii_lin_base + USE_EXIT + 8 < MEM_SIZE &&
+        !memcmp(m->mem + S.ii_lin_base + USE_ENTRY, use_entry_sig, sizeof use_entry_sig) &&
+        !memcmp(m->mem + S.ii_lin_base + USE_EXIT, use_exit_sig, sizeof use_exit_sig)) {
+        m->cpu.hook_lin[HOOK_USE_ENTRY] = S.ii_lin_base + USE_ENTRY;
+        m->cpu.hook_lin[HOOK_USE_EXIT] = S.ii_lin_base + USE_EXIT;
     } else machine_logf(m, 0, "iteminfo: item use not found\n");
     if (k > 4) machine_logf(m, 0, "iteminfo: hooks at the item windows\n");
 }
 
 int machine_iteminfo_hook(Machine *m, CPU *c) {
     uint32_t lin = ((uint32_t)c->s[CS] << 4) + c->ip;
-    if (!m->ii_lin_base || lin < m->ii_lin_base) return 0;
-    uint32_t off = lin - m->ii_lin_base;
+    if (!S.ii_lin_base || lin < S.ii_lin_base) return 0;
+    uint32_t off = lin - S.ii_lin_base;
     if (off == USE_ENTRY || off == USE_EXIT) {
-        if (!m->ii_enabled) return 1;
+        if (!S.ii_enabled) return 1;
         uint32_t sp = cpu_lin(c, c->s[SS], (uint16_t)c->r[SP]);
         if (off == USE_ENTRY) {   /* [sp] return, [sp+2] hero kind, [sp+4] &item */
-            m->ii_use_kind = (int16_t)mem_rw(c, sp + 2);
-            m->ii_use_act = ((uint32_t)c->s[DS] << 4) + mem_rw(c, sp + 4);
-            m->ii_use_op = mem_rw(c, m->ii_use_act);
-            machine_logf(m, 1, "iteminfo: use %04X on hero kind %d\n", m->ii_use_op, m->ii_use_kind);
-        } else if (m->ii_use_act) {
+            S.ii_use_kind = (int16_t)mem_rw(c, sp + 2);
+            S.ii_use_act = ((uint32_t)c->s[DS] << 4) + mem_rw(c, sp + 4);
+            S.ii_use_op = mem_rw(c, S.ii_use_act);
+            machine_logf(m, 1, "iteminfo: use %04X on hero kind %d\n", S.ii_use_op, S.ii_use_kind);
+        } else if (S.ii_use_act) {
             use_result(m, c);
-            m->ii_use_act = 0;
+            S.ii_use_act = 0;
         }
         return 1;
     }
@@ -227,17 +227,17 @@ int machine_iteminfo_hook(Machine *m, CPU *c) {
         if (off == sites[s].show) {
             uint32_t rec = ((uint32_t)c->s[DS] << 4) + (uint16_t)c->r[EAX];
             uint32_t ds = (uint32_t)c->s[DS] << 4;
-            m->ii_id = mem_rw(c, rec);
-            m->ii_weight = (int16_t)mem_rw(c, rec + 0x0A);
-            m->ii_win_x = (int16_t)mem_rw(c, ds + 0x0C04);
-            m->ii_win_y = (int16_t)mem_rw(c, ds + 0x0C06);
-            m->ii_active = m->ii_enabled;
-            if (m->ii_active) machine_logf(m, 1, "iteminfo: item %04X weight %d at %d,%d\n", m->ii_id, m->ii_weight, m->ii_win_x, m->ii_win_y);
+            S.ii_id = mem_rw(c, rec);
+            S.ii_weight = (int16_t)mem_rw(c, rec + 0x0A);
+            S.ii_win_x = (int16_t)mem_rw(c, ds + 0x0C04);
+            S.ii_win_y = (int16_t)mem_rw(c, ds + 0x0C06);
+            S.ii_active = S.ii_enabled;
+            if (S.ii_active) machine_logf(m, 1, "iteminfo: item %04X weight %d at %d,%d\n", S.ii_id, S.ii_weight, S.ii_win_x, S.ii_win_y);
             return 1;
         }
         if (off == sites[s].hide || off == sites[s].exit) {
-            if (m->ii_active) machine_logf(m, 1, "iteminfo: %s\n", off == sites[s].hide ? "item taken up" : "window closed");
-            m->ii_active = 0;
+            if (S.ii_active) machine_logf(m, 1, "iteminfo: %s\n", off == sites[s].hide ? "item taken up" : "window closed");
+            S.ii_active = 0;
             return 1;
         }
     }
@@ -252,7 +252,7 @@ void machine_panel_text(Machine *m, uint32_t *px, int w, int h, int x, int y, co
     for (int i = 0; i < len; i++, x += 8) {
         int ch = (unsigned char)s[i];
         if (ch < 32 || ch > 127) ch = '?';
-        const uint8_t *g = m->jr_font + (ch - 32) * 8;
+        const uint8_t *g = S.jr_font + (ch - 32) * 8;
         for (int r = 0; r < 8; r++)
             for (int b = 0; b < 8; b++)
                 if (g[r] & (0x80 >> b)) put(px, w, h, x + b, y + r, col);
@@ -283,20 +283,20 @@ void machine_panel_frame(uint32_t *px, int w, int h, int X, int Y, int W, int H)
 }
 
 static void toast_render(Machine *m, uint32_t *px, int w, int h) {
-    if (m->ii_toast_until <= m->time_us || !m->ii_toast[0]) return;
-    int len = (int)strlen(m->ii_toast); if (len > 37) len = 37;
+    if (S.ii_toast_until <= m->time_us || !S.ii_toast[0]) return;
+    int len = (int)strlen(S.ii_toast); if (len > 37) len = 37;
     int W = len * 8 + 20, H = 28, X = (320 - W) / 2, Y = 30;
     machine_panel_frame(px, w, h, X, Y, W, H);
-    machine_panel_text(m, px, w, h, X + 10, Y + 10, m->ii_toast, len, COL_HEAD);
+    machine_panel_text(m, px, w, h, X + 10, Y + 10, S.ii_toast, len, COL_HEAD);
 }
 
 void machine_iteminfo_render(Machine *m, uint32_t *px, int w, int h) {
     if (w != 320 || h != 200) return;
     machine_font_load(m);
     toast_render(m, px, w, h);
-    if (!m->ii_active) return;
+    if (!S.ii_active) return;
     char name[48], body[256];
-    machine_iteminfo_text(m->ii_id, m->ii_weight, name, sizeof name, body, sizeof body);
+    machine_iteminfo_text(S.ii_id, S.ii_weight, name, sizeof name, body, sizeof body);
     /* the lines and the widest */
     const char *ln[8]; int ll[8], n = 0, cols = (int)strlen(name);
     for (const char *p = body; *p && n < 8; ) {
@@ -308,7 +308,7 @@ void machine_iteminfo_render(Machine *m, uint32_t *px, int w, int h) {
     int W = cols * 8 + 20, H = (n + 1) * 8 + 4 + 20;
     /* beneath the item window (whose frame ends 30 lines below its inner top),
        centred on it, kept on the screen */
-    int wx = m->ii_win_x - 8, wy = m->ii_win_y - 8;   /* the window's outer corner */
+    int wx = S.ii_win_x - 8, wy = S.ii_win_y - 8;   /* the window's outer corner */
     int X = wx + 24 - W / 2, Y = wy + 42;
     if (X < 2) X = 2;
     if (X + W > 318) X = 318 - W;

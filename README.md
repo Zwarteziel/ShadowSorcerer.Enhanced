@@ -111,16 +111,23 @@ button to close. The game waits meanwhile.
 
 ## Building from source
 
+The PC emulation (processor, BIOS and DOS, VGA, sound cards, the frontend and
+the CRT shaders) is [ZWZ.DOS.Enhanced.Core](https://github.com/Zwarteziel/ZWZ.DOS.Enhanced.Core),
+in `core/` (a git subtree). This repository holds the game profile
+(`src/game.c`) and the modules for Shadow Sorcerer: the journal, the panels,
+movement speed, pathfinding, spells, the keyboard and the sound.
+
 The Windows build is cross-compiled on Linux with mingw-w64, a static SDL3 3.2
 and a static libmt32emu from [Munt](https://github.com/munt/munt) (built with
-CMake and `-Dlibmt32emu_SHARED=OFF`). See `build.sh`.
+CMake and `-Dlibmt32emu_SHARED=OFF`). See `build.sh`, which also builds the
+headless test runner:
 
-    ./build.sh            # Windows exe in build/win
-    make -f headless.mk   # headless test runner in build (Linux)
+    ./build.sh            # Windows exe in build/win, test runner build/headless
 
-`tools/headless.c` runs the game without a window from a script with key
-presses, mouse clicks and screenshots, for tests. `tests/difftest.py` compares
-the emulated CPU with Unicorn on random instructions.
+`build/headless <gamedir> <ms> <script>` runs the game without a window from a
+script with key presses, mouse clicks and screenshots (see `core/tools/headless.c`);
+`LWAC_SET="music=adlib;new_music=1"` sets the game's settings as in the ini file.
+To update the core: `git subtree pull --prefix=core https://github.com/Zwarteziel/ZWZ.DOS.Enhanced.Core main --squash`.
 
 ## Thanks
 
@@ -134,9 +141,9 @@ the emulated CPU with Unicorn on random instructions.
   GPL-3.0-or-later, (c) 2026 Zwarteziel. See `LICENSE`.
 - Munt / libmt32emu (linked statically in the Windows build, emulates the
   MT-32 and CM-32L): LGPL-2.1-or-later, (c) Dean Beeler, Jerome Fisher, Sergey V. Mikayev.
-- Nuked-OPL3 (`third_party/opl3.c`, `opl3.h`, AdLib music and effects):
-  LGPL-2.1-or-later, (c) Nuke.YKT. See `third_party/LICENSE.Nuked-OPL3`.
-- stb_vorbis (`third_party/stb_vorbis.c`, plays the optional NG music):
+- Nuked-OPL3 (`core/third_party/opl3.c`, `opl3.h`, AdLib music and effects):
+  LGPL-2.1-or-later, (c) Nuke.YKT. See `core/third_party/LICENSE.Nuked-OPL3`.
+- stb_vorbis (`core/third_party/stb_vorbis.c`, plays the optional NG music):
   public domain / MIT, Sean Barrett.
 - CRT shaders and image adjustments (`third_party/dosbox-staging-shaders`): MIT,
   (c) The DOSBox Staging Team, Hyllian, Tyrells and others. See the README in

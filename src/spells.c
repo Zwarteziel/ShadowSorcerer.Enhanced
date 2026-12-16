@@ -31,7 +31,7 @@
  * walks towards the caster is still hit). From the point on it takes the
  * first monster as before; a click on the floor takes the first monster at
  * or behind that point. */
-#include "machine.h"
+#include "ss.h"
 #include <string.h>
 
 #define DISTURB_OFF 0xC2B2
@@ -59,23 +59,22 @@ static const uint8_t disturb_sig[] = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x10, 0x8B, 
 
 void machine_spells_game_loaded(Machine *m, uint16_t load_seg) {
     uint32_t base = (uint32_t)load_seg << 4;
-    m->spell_disturb_lin = m->spell_launch_lin = 0;
+    S.spell_disturb_lin = S.spell_launch_lin = 0;
     m->cpu.hook_lin[19] = m->cpu.hook_lin[20] = 0;
     memset(aim, 0, sizeof aim);
     machine_logf(m, 0, "spells: fireball %s, charm/hold/sleep/web %s\n",
-                 m->fireball_target ? "bursts on the chosen point" : "original",
-                 m->spell_aim ? "take the clicked target" : "original");
-    if (!m->fireball_target && !m->spell_aim) return;
+                 S.fireball_target ? "bursts on the chosen point" : "original",
+                 S.spell_aim ? "take the clicked target" : "original");
+    if (!S.fireball_target && !S.spell_aim) return;
     if (base + DISTURB_OFF + 16 < MEM_SIZE && !memcmp(m->mem + base + DISTURB_OFF, disturb_sig, sizeof disturb_sig)) {
-        m->spell_disturb_lin = m->cpu.hook_lin[19] = base + DISTURB_OFF;
-        m->cpu.hook_any = 1;
+        S.spell_disturb_lin = m->cpu.hook_lin[19] = base + DISTURB_OFF;
     } else {
         machine_logf(m, 0, "spells: record_disturb_quads not found; spells as the original\n");
         return;
     }
-    if (m->spell_aim) {
+    if (S.spell_aim) {
         if (!memcmp(m->mem + base + LAUNCH_CALL_OFF, launch_sig, sizeof launch_sig))
-            m->spell_launch_lin = m->cpu.hook_lin[20] = base + LAUNCH_CALL_OFF;
+            S.spell_launch_lin = m->cpu.hook_lin[20] = base + LAUNCH_CALL_OFF;
         else
             machine_logf(m, 0, "spells: spell launch not found; charm/hold/sleep/web as the original\n");
     }
@@ -90,12 +89,12 @@ static int skip_disturb(CPU *c, uint32_t sp) {
 
 int machine_spells_hook(Machine *m, CPU *c) {
     uint32_t lin = ((uint32_t)c->s[CS] << 4) + c->ip;
-    if (!lin || (lin != m->spell_disturb_lin && lin != m->spell_launch_lin)) return 0;
+    if (!lin || (lin != S.spell_disturb_lin && lin != S.spell_launch_lin)) return 0;
     uint32_t sp = cpu_lin(c, c->s[SS], (uint16_t)c->r[SP]);
     uint32_t ds = (uint32_t)c->s[DS] << 4;
     const uint8_t *d = m->mem + ds;
     #define W(o) ((int16_t)(d[(o) & 0xFFFF] | d[((o) + 1) & 0xFFFF] << 8))
-    if (lin == m->spell_launch_lin) {   /* effect_publish(kind, ...) is about to be called */
+    if (lin == S.spell_launch_lin) {   /* effect_publish(kind, ...) is about to be called */
         int kind = (int16_t)mem_rw(c, sp);
         if (!aimed_kind(kind)) return 1;
         for (int i = 0; i < EFFECT_COUNT; i++)
@@ -117,8 +116,8 @@ int machine_spells_hook(Machine *m, CPU *c) {
     }
     uint16_t eff = mem_rw(c, sp + 2);
     int kind = d[eff];
-    if (kind == KIND_FIREBALL && m->fireball_target) { m->spell_passes++; return skip_disturb(c, sp); }
-    if (!m->spell_aim || !aimed_kind(kind) || eff < EFFECTS || (eff - EFFECTS) % 16) return 1;
+    if (kind == KIND_FIREBALL && S.fireball_target) { S.spell_passes++; return skip_disturb(c, sp); }
+    if (!S.spell_aim || !aimed_kind(kind) || eff < EFFECTS || (eff - EFFECTS) % 16) return 1;
     int i = (eff - EFFECTS) / 16;
     if (i >= EFFECT_COUNT || aim[i].kind != kind) return 1;
     int ex = W(eff + 4), ey = W(eff + 6);
@@ -130,7 +129,7 @@ int machine_spells_hook(Machine *m, CPU *c) {
     }
     int tx = aim[i].x - ex, ty = aim[i].y - ey;
     if (tx * tx + ty * ty <= 100 || tx * W(eff + 10) + ty * W(eff + 12) <= 0) { aim[i].kind = 0; return 1; }   /* there: as the game */
-    m->spell_passes++;
+    S.spell_passes++;
     return skip_disturb(c, sp);
     #undef W
 }

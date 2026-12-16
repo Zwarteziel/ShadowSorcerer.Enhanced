@@ -32,7 +32,7 @@
  *   +6 attack (its to-hit row against the heroes' armor class; a hit needs
  *   d20 >= table[1F1Eh + row + AC] - 1). The monster's hit points now: the
  *   actor's byte +4. */
-#include "machine.h"
+#include "ss.h"
 #include <stdio.h>
 #include <string.h>
 #include <ctype.h>
@@ -136,7 +136,7 @@ static uint16_t rw(Machine *m, uint32_t lin) { return lin + 1 < MEM_SIZE ? (uint
 
 void machine_lore_game_loaded(Machine *m, uint16_t load_seg) {
     uint32_t base = (uint32_t)load_seg << 4;
-    m->lore_base = 0; m->lore_spell = -1; m->lore_site_us = -1e18; m->lore_open = 0;
+    S.lore_base = 0; S.lore_spell = -1; S.lore_site_us = -1e18; S.lore_open = 0;
     m->cpu.hook_lin[11] = m->cpu.hook_lin[12] = m->cpu.hook_lin[13] = 0;
     if (base + 0xB400 >= MEM_SIZE ||
         memcmp(m->mem + base + MENU_CHANGE, menu_change_sig, sizeof menu_change_sig) ||
@@ -145,15 +145,15 @@ void machine_lore_game_loaded(Machine *m, uint16_t load_seg) {
         machine_logf(m, 0, "lore: GAME.EXE not as expected; no spell or monster descriptions\n");
         return;
     }
-    m->lore_base = base;
-    m->lore_ds = (uint32_t)(load_seg + 0x0FDD) << 4;
+    S.lore_base = base;
+    S.lore_ds = (uint32_t)(load_seg + 0x0FDD) << 4;
     m->cpu.hook_lin[11] = base + MENU_CHANGE;
     m->cpu.hook_lin[12] = base + MENU_EXIT;
     m->cpu.hook_lin[13] = base + SITE_WAIT;
     if (m->log_level >= 2) {   /* the game's own names of the monster kinds, for checking the table */
         for (int k = 0; k < 130; k++) {
-            uint16_t off = rw(m, m->lore_ds + 0x0D84 + 2 * k);
-            machine_logf(m, 2, "lore: name %d = \"%.24s\"\n", k, (const char *)m->mem + m->lore_ds + off);
+            uint16_t off = rw(m, S.lore_ds + 0x0D84 + 2 * k);
+            machine_logf(m, 2, "lore: name %d = \"%.24s\"\n", k, (const char *)m->mem + S.lore_ds + off);
         }
     }
     machine_logf(m, 0, "lore: hooks at the menus and the sites\n");
@@ -161,20 +161,20 @@ void machine_lore_game_loaded(Machine *m, uint16_t load_seg) {
 
 /* returns 1 when the hook was lore.c's, 2 for the site wait (which speed.c may also want), 0 otherwise */
 int machine_lore_hook(Machine *m, CPU *c) {
-    if (!m->lore_base) return 0;
+    if (!S.lore_base) return 0;
     uint32_t lin = ((uint32_t)c->s[CS] << 4) + c->ip;
-    if (lin == m->lore_base + SITE_WAIT) { m->lore_site_us = m->time_us; return 2; }
-    if (lin == m->lore_base + MENU_EXIT) {
-        if (m->lore_spell >= 0) machine_logf(m, 1, "lore: menu closed\n");
-        m->lore_spell = -1;
+    if (lin == S.lore_base + SITE_WAIT) { S.lore_site_us = m->time_us; return 2; }
+    if (lin == S.lore_base + MENU_EXIT) {
+        if (S.lore_spell >= 0) machine_logf(m, 1, "lore: menu closed\n");
+        S.lore_spell = -1;
         return 1;
     }
-    if (lin != m->lore_base + MENU_CHANGE) return 0;
+    if (lin != S.lore_base + MENU_CHANGE) return 0;
     uint32_t ss = (uint32_t)c->s[SS] << 4, ds = (uint32_t)c->s[DS] << 4;
     uint16_t bp = (uint16_t)c->r[EBP];
     int16_t cur = (int16_t)mem_rw(c, ss + (uint16_t)(bp - 0x12));
     if (cur == (int16_t)mem_rw(c, ss + (uint16_t)(bp - 0x14))) return 1;   /* the same row as before */
-    m->lore_spell = -1;
+    S.lore_spell = -1;
     if (cur < 0 || cur > 20) return 1;
     uint16_t labels = mem_rw(c, ss + (uint16_t)(bp + 4));
     uint16_t str = mem_rw(c, ds + (uint16_t)(labels + 2 * cur));
@@ -182,9 +182,9 @@ int machine_lore_hook(Machine *m, CPU *c) {
     while (n < 39 && ds + (uint16_t)(str + n) < MEM_SIZE && m->mem[ds + (uint16_t)(str + n)]) { label[n] = (char)m->mem[ds + (uint16_t)(str + n)]; n++; }
     label[n] = 0;
     for (int i = 0; i < (int)(sizeof spells / sizeof spells[0]); i++)
-        if (same_name(label, spells[i].name)) { m->lore_spell = i; break; }
-    machine_logf(m, 1, "lore: menu row %d \"%s\"%s\n", cur, label, m->lore_spell >= 0 ? " (spell)" : "");
-    if (m->lore_spell >= 0) m->lore_row_y = (int16_t)mem_rw(c, ds + MENU_RECTS + 10 * cur + 4);
+        if (same_name(label, spells[i].name)) { S.lore_spell = i; break; }
+    machine_logf(m, 1, "lore: menu row %d \"%s\"%s\n", cur, label, S.lore_spell >= 0 ? " (spell)" : "");
+    if (S.lore_spell >= 0) S.lore_row_y = (int16_t)mem_rw(c, ds + MENU_RECTS + 10 * cur + 4);
     return 1;
 }
 
@@ -208,7 +208,7 @@ static int wrap(const char *t, const char *ln[], int ll[], int max) {
 }
 
 static int monster_under_pointer(Machine *m) {
-    uint32_t ds = m->lore_ds;
+    uint32_t ds = S.lore_ds;
     int mx = (int16_t)rw(m, ds + MOUSE_X), my = (int16_t)rw(m, ds + MOUSE_Y);
     int best = -1, best_bottom = -0x7FFF;
     for (int i = 4; i < 16; i++) {
@@ -230,25 +230,25 @@ static int monster_under_pointer(Machine *m) {
 /* A right click (the buttons just pressed): 1 when it opened a text, and the
  * game is not to see it. */
 int machine_lore_click(Machine *m, int pressed) {
-    if (!m->lore_base) return 0;
-    if (m->lore_open) {
-        if (m->lore_open == 2 && (pressed & 1)) m->lore_page ^= 1;   /* a monster: left click turns the page */
-        else if (pressed) m->lore_open = 0;
+    if (!S.lore_base) return 0;
+    if (S.lore_open) {
+        if (S.lore_open == 2 && (pressed & 1)) S.lore_page ^= 1;   /* a monster: left click turns the page */
+        else if (pressed) S.lore_open = 0;
         return pressed != 0;
     }
     if (!(pressed & 2)) return 0;
-    if (m->lore_spell >= 0 && m->lore_spells) {
-        m->lore_open = 1; m->lore_open_idx = m->lore_spell; m->lore_open_y = m->lore_row_y;
-        machine_logf(m, 1, "lore: spell %s\n", spells[m->lore_spell].name);
+    if (S.lore_spell >= 0 && S.lore_spells) {
+        S.lore_open = 1; S.lore_open_idx = S.lore_spell; S.lore_open_y = S.lore_row_y;
+        machine_logf(m, 1, "lore: spell %s\n", spells[S.lore_spell].name);
         return 1;
     }
-    if (m->lore_monsters && m->time_us - m->lore_site_us <= SITE_ALIVE_US && !m->ii_active) {
+    if (S.lore_monsters && m->time_us - S.lore_site_us <= SITE_ALIVE_US && !S.ii_active) {
         int a = monster_under_pointer(m);
         if (a < 0) return 0;
-        m->lore_open = 2; m->lore_open_idx = m->mem[m->lore_ds + ACTORS + 30 * a];
-        m->lore_actor = a; m->lore_page = 0;
-        m->lore_open_y = (int16_t)rw(m, m->lore_ds + MOUSE_Y);
-        machine_logf(m, 1, "lore: monster kind %d\n", m->lore_open_idx);
+        S.lore_open = 2; S.lore_open_idx = m->mem[S.lore_ds + ACTORS + 30 * a];
+        S.lore_actor = a; S.lore_page = 0;
+        S.lore_open_y = (int16_t)rw(m, S.lore_ds + MOUSE_Y);
+        machine_logf(m, 1, "lore: monster kind %d\n", S.lore_open_idx);
         return 1;
     }
     return 0;
@@ -256,9 +256,9 @@ int machine_lore_click(Machine *m, int pressed) {
 
 /* a key while a text is open: 1 = the game is not to see it */
 int machine_lore_key(Machine *m, int sc) {
-    if (!m->lore_open) return 0;
-    if (m->lore_open == 2 && (sc == 0x4B || sc == 0x4D || sc == 0x39 || sc == 0x1C)) m->lore_page ^= 1;   /* Left, Right, Space, Enter */
-    else m->lore_open = 0;
+    if (!S.lore_open) return 0;
+    if (S.lore_open == 2 && (sc == 0x4B || sc == 0x4D || sc == 0x39 || sc == 0x1C)) S.lore_page ^= 1;   /* Left, Right, Space, Enter */
+    else S.lore_open = 0;
     return 1;
 }
 
@@ -276,10 +276,10 @@ static void lines_panel(Machine *m, uint32_t *px, int w, int h, const char *name
 
 /* the monster's own values, from the game's tables */
 static int monster_stats(Machine *m, char buf[][40], int kind) {
-    uint32_t r = m->lore_ds + KIND_RECS + 7 * (kind - 5);
+    uint32_t r = S.lore_ds + KIND_RECS + 7 * (kind - 5);
     int dice = (int8_t)m->mem[r], bonus = (int8_t)m->mem[r + 1], dmg_n = (int8_t)m->mem[r + 2], dmg_b = (int8_t)m->mem[r + 3];
     int ac = (int8_t)m->mem[r + 4], flags = m->mem[r + 5], row = (int8_t)m->mem[r + 6];
-    uint32_t act = m->lore_ds + ACTORS + 30 * m->lore_actor;
+    uint32_t act = S.lore_ds + ACTORS + 30 * S.lore_actor;
     int alive = m->mem[act] == kind && m->mem[act + 1] != 6;
     int hp = (int8_t)m->mem[act + 4];
     char hd[16];
@@ -293,7 +293,7 @@ static int monster_stats(Machine *m, char buf[][40], int kind) {
     int idx = row;   /* to hit armor class 0 */
     if (idx < 0) idx = 0;
     if (idx > 23) idx = 23;
-    snprintf(buf[n++], 40, "THAC0        %d", (int8_t)m->mem[m->lore_ds + ATTACK_THR + idx] - 1);
+    snprintf(buf[n++], 40, "THAC0        %d", (int8_t)m->mem[S.lore_ds + ATTACK_THR + idx] - 1);
     if (dmg_n > 1) snprintf(buf[n++], 40, "Damage       %d-%d", dmg_b, dmg_b + dmg_n - 1);
     else snprintf(buf[n++], 40, "Damage       %d", dmg_b);
     snprintf(buf[n++], 40, "Size         %s", flags & 2 ? "Large" : "Man-sized");
@@ -304,16 +304,16 @@ static int monster_stats(Machine *m, char buf[][40], int kind) {
 }
 
 void machine_lore_render(Machine *m, uint32_t *px, int w, int h) {
-    if (!m->lore_open || w != 320 || h != 200) return;
+    if (!S.lore_open || w != 320 || h != 200) return;
     machine_font_load(m);
     const char *ln[16]; int ll[16], n;
-    if (m->lore_open == 1) {
-        n = wrap(spells[m->lore_open_idx].text, ln, ll, 16);
-        lines_panel(m, px, w, h, spells[m->lore_open_idx].name, ln, ll, n, m->lore_open_y);
+    if (S.lore_open == 1) {
+        n = wrap(spells[S.lore_open_idx].text, ln, ll, 16);
+        lines_panel(m, px, w, h, spells[S.lore_open_idx].name, ln, ll, n, S.lore_open_y);
         return;
     }
-    int kind = m->lore_open_idx;
-    if (m->lore_page == 0) {
+    int kind = S.lore_open_idx;
+    if (S.lore_page == 0) {
         static char buf[12][40];
         n = monster_stats(m, buf, kind);
         for (int i = 0; i < n; i++) { ln[i] = buf[i]; ll[i] = (int)strlen(buf[i]); }
@@ -324,5 +324,5 @@ void machine_lore_render(Machine *m, uint32_t *px, int w, int h) {
         ln[n] = ""; ll[n++] = 0;
         ln[n] = "L-click or </>: info  R-click: exit"; ll[n] = (int)strlen(ln[n]); n++;
     }
-    lines_panel(m, px, w, h, monsters[kind - 5].name, ln, ll, n, m->lore_open_y);
+    lines_panel(m, px, w, h, monsters[kind - 5].name, ln, ll, n, S.lore_open_y);
 }

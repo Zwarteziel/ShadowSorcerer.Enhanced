@@ -22,7 +22,7 @@
  *   most, +11h level, +14h Str Int Wis Con Dex Cha, +1Ah armor class
  *   (signed), +22h action (0Eh arrows, 0Fh arrows +2, 10h sling stones
  *   loaded) and +23h its count. */
-#include "machine.h"
+#include "ss.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -46,7 +46,7 @@ static uint16_t rw(Machine *m, uint32_t lin) { return lin + 1 < MEM_SIZE ? (uint
 
 void machine_heroinfo_game_loaded(Machine *m, uint16_t load_seg) {
     uint32_t base = (uint32_t)load_seg << 4;
-    m->hi_base = 0; m->hi_active = 0;
+    S.hi_base = 0; S.hi_active = 0;
     m->cpu.hook_lin[HOOK_READY] = m->cpu.hook_lin[HOOK_EXIT] = 0;
     if (base + 0x5A00 >= MEM_SIZE ||
         memcmp(m->mem + base + 0x5403, entry_sig, sizeof entry_sig) ||
@@ -55,25 +55,24 @@ void machine_heroinfo_game_loaded(Machine *m, uint16_t load_seg) {
         machine_logf(m, 0, "heroinfo: GAME.EXE not as expected; no hero values at the Party list\n");
         return;
     }
-    m->hi_base = base;
-    m->hi_ds = (uint32_t)(load_seg + 0x0FDD) << 4;
+    S.hi_base = base;
+    S.hi_ds = (uint32_t)(load_seg + 0x0FDD) << 4;
     m->cpu.hook_lin[HOOK_READY] = base + LIST_READY;
     m->cpu.hook_lin[HOOK_EXIT] = base + LIST_EXIT;
-    m->cpu.hook_any = 1;
     machine_logf(m, 0, "heroinfo: hooks at the Party list\n");
 }
 
 int machine_heroinfo_hook(Machine *m, CPU *c) {
-    if (!m->hi_base) return 0;
+    if (!S.hi_base) return 0;
     uint32_t lin = ((uint32_t)c->s[CS] << 4) + c->ip;
-    if (lin == m->hi_base + LIST_READY) {
-        m->hi_active = 1;
-        machine_logf(m, 1, "heroinfo: Party list open, %d rows\n", rw(m, m->hi_ds + MENU_ROWS));
+    if (lin == S.hi_base + LIST_READY) {
+        S.hi_active = 1;
+        machine_logf(m, 1, "heroinfo: Party list open, %d rows\n", rw(m, S.hi_ds + MENU_ROWS));
         return 1;
     }
-    if (lin == m->hi_base + LIST_EXIT) {
-        if (m->hi_active) machine_logf(m, 1, "heroinfo: Party list closed\n");
-        m->hi_active = 0;
+    if (lin == S.hi_base + LIST_EXIT) {
+        if (S.hi_active) machine_logf(m, 1, "heroinfo: Party list closed\n");
+        S.hi_active = 0;
         return 1;
     }
     return 0;
@@ -81,7 +80,7 @@ int machine_heroinfo_hook(Machine *m, CPU *c) {
 
 /* the hero (0-22) of the row under the pointer, or -1 */
 static int hero_under_pointer(Machine *m, int *list_x, int *list_w, int *list_y, int *list_h) {
-    uint32_t ds = m->hi_ds;
+    uint32_t ds = S.hi_ds;
     int n = rw(m, ds + MENU_ROWS);
     if (n < 1 || n > 20) return -1;
     int mx = (int16_t)rw(m, ds + MOUSE_X), my = (int16_t)rw(m, ds + MOUSE_Y);
@@ -143,11 +142,11 @@ static void fill(uint32_t *px, int w, int h, int x, int y, int fw, int fh, uint3
 }
 
 void machine_heroinfo_render(Machine *m, uint32_t *px, int w, int h) {
-    if (!m->hi_active || !m->hi_enabled || !m->hi_base || w != 320 || h != 200) return;
+    if (!S.hi_active || !S.hi_enabled || !S.hi_base || w != 320 || h != 200) return;
     int lx, lw, ly, lh;
     int kind = hero_under_pointer(m, &lx, &lw, &ly, &lh);
     if (kind < 0) return;
-    uint32_t ds = m->hi_ds;
+    uint32_t ds = S.hi_ds;
     uint16_t rec_off = rw(m, ds + RECORDS + 2 * kind);
     uint32_t rec = ds + rec_off;
     if (!rec_off || rec + 36 >= MEM_SIZE) return;
