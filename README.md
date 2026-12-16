@@ -145,7 +145,7 @@ To update the core: `git subtree pull --prefix=core https://github.com/Zwartezie
   LGPL-2.1-or-later, (c) Nuke.YKT. See `core/third_party/LICENSE.Nuked-OPL3`.
 - stb_vorbis (`core/third_party/stb_vorbis.c`, plays the optional NG music):
   public domain / MIT, Sean Barrett.
-- CRT shaders and image adjustments (`third_party/dosbox-staging-shaders`): MIT,
+- CRT shaders and image adjustments (`core/third_party/dosbox-staging-shaders`): MIT,
   (c) The DOSBox Staging Team, Hyllian, Tyrells and others. See the README in
   that folder.
 - SDL3 (linked statically in the Windows build): zlib licence.
