@@ -113,6 +113,9 @@ button to close. The game waits meanwhile.
   d-pad heroes), the game folder is also found above or below the program
   (GOG / Steam), all settings in one `[game]` section of the ini file (older ini
   files are read). The game plays and sounds as in 1.1.0.
+  Extras > Council explains how the refugee council decides, and after you
+  address the council a panel shows each leader's roll and vote
+  (`council_info=0` in the ini file switches it off).
 - **1.1.0** - First public release
 
 ## Building from source
