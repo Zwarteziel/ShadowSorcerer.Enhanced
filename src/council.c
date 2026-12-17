@@ -131,7 +131,6 @@ int machine_council_hook(Machine *m, CPU *c) {
             count[2], count[1], count[0]);
         for (int i = 0; i < 5; i++) if (leaving & (1 << i)) ADD(" %s's people go their own way.", leader[i]);
         if (leaving) ADD(" (!)");
-        ADD(" Eben's vote is not counted.");
         ADD("%s", legend);
         char sub[40]; snprintf(sub, sizeof sub, "%s", address[answer]);
         machine_logf(m, 0, "council: %s -> %s\n", address[answer], vote_name[winner < 0 || winner > 2 ? 2 : winner]);
