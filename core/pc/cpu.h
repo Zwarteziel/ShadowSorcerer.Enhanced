@@ -29,7 +29,7 @@ enum { CPU_286 = 0, CPU_8086, CPU_386 };   /* CPU.model */
 
 /* 1 MB + HMA */
 #define MEM_SIZE (0x110000 + 16)
-#define CPU_HOOKS 32
+#define CPU_HOOKS 40
 
 typedef struct CPU CPU;
 
