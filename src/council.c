@@ -82,9 +82,12 @@ static int row(char *o, size_t n, int i, int vote, int may_leave, int outvoted) 
 }
 
 static const char legend[] =
-    "\nRoll: your words for this leader + d20. Hero: the heroes with you."
-    " Camp: -1, no food -10, attacked -3. =: the score (0-20); the higher, the"
-    " more the leader follows you. More in Extras > Council.";
+    "\nRoll: your words, plus a d20.\r"
+    "Hero: the bonus of your heroes.\r"
+    "Camp: -1; no food -10; attacked -3.\r"
+    "=: the score, 0-20; higher follows.\r"
+    "!: leaves with his people.\r"
+    "More in Extras > Council.";
 
 int machine_council_hook(Machine *m, CPU *c) {
     uint32_t here = ((uint32_t)c->s[CS] << 4) + c->ip;
