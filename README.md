@@ -35,6 +35,7 @@ _Sound_
 _Information_
 - A Journal: When the game says "Read Journal Entry 2", the entry follows on screen. `J` opens it.
 - A Bestiary and spell list: Select Extras > Bestiary or Extras > Spell list in the game's options menu to see these.
+- The refugee council: Extras > Council explains how it decides; after you address it, a panel shows each leader's roll and vote.
 - Item information: A panel beneath the item window names the item, says what it does and gives its weight.
 - Spell descriptions: A right click on a spell in the Cast or Memorize menu.
 - Monster information: A right click on a monster shows information about its hit points and armour class etc.
