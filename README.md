@@ -2,7 +2,7 @@
 
 # Shadow Sorcerer Enhanced
 
-(Version 1.1.0)
+(Version 1.2.0)
 
 In 1991 SSI and U.S. Gold released [**Shadow Sorcerer**](https://en.wikipedia.org/wiki/Shadow_Sorcerer),
 a real-time action role-playing game set in the Dragonlance world of Krynn.
@@ -58,7 +58,7 @@ _Controls_
 
 ## Installation
 
-1. Unzip `ShadowSorcerer-Enhanced-1.1.0.zip` into the top folder of your
+1. Unzip `ShadowSorcerer-Enhanced-1.2.0.zip` into the top folder of your
    Steam or GOG installation of Shadow Sorcerer, or into the folder that holds
    `SHADOW.COM`, `GAME.EXE` and the `.DAT` files. The program finds the game
    up to four folders below it or three above it; `gamedir=` in the ini file
@@ -92,9 +92,10 @@ All keys of the original work (see the manual). Added by Shadow Sorcerer Enhance
 | Key | Action |
 |---|---|
 | Alt+Enter or F11 | Full screen on/off |
-| F12 | Screenshot (`shadowNNNN.bmp`) |
+| F12 | Screenshot (`shadow-sorcererNNNN.bmp`) |
 | Ctrl+F6 | CRT shader on/off (saved) |
 | Ctrl+F11 / Ctrl+F12 | Slower / faster emulated PC (saved) |
+| Ctrl+F9 | Speed, frame rate and CPU speed in the picture (they are always in the title bar) |
 | J | Journal (instead of the game's joystick calibration) |
 | Arrow keys, keypad | Move the pointer: slowly at first, faster while held |
 | Enter, keypad 5 | Left mouse button (Enter stays Enter while you type a savegame name) |
@@ -107,6 +108,11 @@ button to close. The game waits meanwhile.
 
 ## Changes
 
+- **1.2.0** - Built on ZWZ.DOS.Enhanced.Core, the shared base of the Enhanced
+  DOS games: gamepad support (A/B mouse buttons, right stick pointer, X journal,
+  d-pad heroes), the game folder is also found above or below the program
+  (GOG / Steam), all settings in one `[game]` section of the ini file (older ini
+  files are read). The game plays and sounds as in 1.1.0.
 - **1.1.0** - First public release
 
 ## Building from source
