@@ -296,6 +296,9 @@ static int file_open(Machine *m, const char *path, int mode, int create, int exc
     }
     char host[1400]; int exists;
     if (dos_host_path(m, canon, host, sizeof host, &exists)) return -3;
+#ifdef CORE_DIAG_TIMING
+    machine_logf(m, 0, "diag: open %s\n", canon);
+#endif
     FILE *fp; int cow = 0;
     if (!create) {
         if (!exists) { machine_logf(m, 1, "open '%s' -> not found\n", path); return -2; }
