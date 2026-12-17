@@ -587,6 +587,7 @@ typedef struct {
     uint64_t fps_frames;
     double tempo;          /* emulated time / real time over the last second */
     double tempo_emu0;
+    int tempo_paused;
     Uint64 fps_t0;
     CrtGL *gl;             /* OpenGL presentation (CRT shaders); NULL = SDL renderer */
     const char *shader_name;
@@ -2130,6 +2131,10 @@ int main(int argc, char **argv) {
         }
         /* 3D frame rate: count the game's own frame-present calls */
         Uint64 tnow = SDL_GetTicks();
+        /* the speed leaves out the time a screen of the game profile's own
+         * (a journal) holds the game */
+        if (GAME.paused && GAME.paused(a->m)) { a->tempo_emu0 = a->m->time_us; a->tempo_paused = 1; }
+        else if (a->tempo_paused) { a->tempo_paused = 0; a->tempo_emu0 = a->m->time_us; a->fps_t0 = tnow; a->fps_frames = machine_frames(a->m); }
         if (tnow - a->fps_t0 >= 1000) {
             uint64_t f = machine_frames(a->m);
             double fps = (f - a->fps_frames) * 1000.0 / (double)(tnow - a->fps_t0);
@@ -2150,7 +2155,26 @@ int main(int argc, char **argv) {
             if (a->recording && tk > 11000) rec_toggle(a);
         }
         rec_tick(a);
+#ifdef CORE_DIAG_TIMING
+        Uint64 tp0 = SDL_GetPerformanceCounter();
+#endif
         present(a);
+#ifdef CORE_DIAG_TIMING
+        {   /* a diagnostic build: slow loops and the state, in timing-diag.log */
+            static FILE *df; static double emu_prev; static Uint64 n_loops;
+            if (!df) { char p[1200]; snprintf(p, sizeof p, "%stiming-diag.log", a->base); df = fopen(p, "w");
+                       if (df) fprintf(df, "wall_ms dt_ms run_ms present_ms emu_ms emu_step_ms ips load paused vmode audio_ms\n"); }
+            double pres = (SDL_GetPerformanceCounter() - tp0) / freq;
+            double emu_step = (a->m->time_us - emu_prev) / 1000.0; emu_prev = a->m->time_us;
+            n_loops++;
+            if (df && (dt > 0.020 || spent > 0.012 || pres > 0.012 || (n_loops % 500) == 0)) {
+                int q = a->audio ? SDL_GetAudioStreamQueued(a->audio) / (44100 * 4 / 1000) : -1;
+                fprintf(df, "%llu %.1f %.1f %.1f %.0f %.1f %.1f %.2f %d %02X %d\n", (unsigned long long)SDL_GetTicks(), dt * 1000, spent * 1000, pres * 1000,
+                        a->m->time_us / 1000.0, emu_step, a->m->ips, load_avg, GAME.paused ? GAME.paused(a->m) : 0, a->m->vmode, q);
+                fflush(df);
+            }
+        }
+#endif
         /* if vsync is not available, do not spin the CPU */
         double frame = (SDL_GetPerformanceCounter() - now) / freq;
         if (frame < 0.004) SDL_Delay(2);
