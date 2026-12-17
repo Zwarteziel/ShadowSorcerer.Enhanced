@@ -1040,7 +1040,7 @@ static uint16_t create_process(Machine *m, const char *path, const uint8_t *cmdt
         machine_logf(m, 0, "loaded %s: PSP %04X (COM), block %04X paras\n", full, psp, blk);
     }
     free(data);
-    if (GAME.program_loaded) GAME.program_loaded(m, b, (uint16_t)(psp + 0x10));
+    if (GAME.program_loaded) { GAME.program_loaded(m, b, (uint16_t)(psp + 0x10)); m->cpu.stop = 1; }   /* its hooks from the next instruction on */
     c->s[DS] = c->s[ES] = psp;
     CPU_W(c, AX) = 0; CPU_W(c, BX) = 0; CPU_W(c, CX) = 0xFF; CPU_W(c, DX) = psp;
     CPU_W(c, BP) = 0x091C; CPU_W(c, SI) = c->ip; CPU_W(c, DI) = CPU_W(c, SP);
