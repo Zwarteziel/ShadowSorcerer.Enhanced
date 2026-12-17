@@ -44,7 +44,7 @@ static struct {
     char mt32_effect_keys[256], amiga_dir[1024];
     int effects_volume, amiga_volume;
     int journal_auto; char journal_seen[128];
-    int item_info, spell_info, monster_info, hero_info, time_info, terrain_top, terrain_info, panels_parchment;
+    int item_info, spell_info, monster_info, hero_info, time_info, terrain_top, terrain_info, panels_parchment, council_info;
 } SC;
 
 static int on_off(const char *v) { return !(!strcasecmp(v, "off") || !strcmp(v, "0")); }
@@ -60,6 +60,7 @@ static void defaults(Config *c) {
     SC.music_volume = 100;
     SC.journal_auto = 1;
     SC.item_info = SC.spell_info = SC.monster_info = SC.hero_info = 1;
+    SC.council_info = 1;
     SC.panels_parchment = 1;
     SC.terrain_info = 1;   /* Vincent: hex info (hover) and time info off in a new installation */
     strcpy(SC.mt32_effect_keys, "78:41 80:37 86:73 96:49 98:75 99:36");
@@ -150,6 +151,9 @@ static void ini_write(FILE *f, const Config *c) {
         "; 1 = a right click on a monster shows its entry of the manual's bestiary\n"
         "; (instead of ordering the hero there). The game waits meanwhile.\n"
         "monster_info=%d\n"
+        "; 1 = after you address the refugee council, a panel gives each leader's roll\n"
+        "; and vote (Extras > Council explains how the council decides).\n"
+        "council_info=%d\n"
         "; 1 = in the Party list (on the map at the refugees' camp: all heroes there)\n"
         "; the hero under the pointer's values are shown beside the list.\n"
         "hero_info=%d\n"
@@ -166,7 +170,7 @@ static void ini_write(FILE *f, const Config *c) {
         "; 1 = with the pointer on the time bar of the overland map, the same panel gives\n"
         "; the day and the hour. Extras > Time info in the game switches it.\n"
         "time_info=%d\n",
-        SC.item_info, SC.spell_info, SC.monster_info, SC.hero_info,
+        SC.item_info, SC.spell_info, SC.monster_info, SC.council_info, SC.hero_info,
         SC.terrain_info >= 2 ? "hover" : SC.terrain_info ? "click" : "off", SC.terrain_top ? "top" : "bottom", SC.time_info);
     fprintf(f,
         "; The music (and with it the sound effects):\n"
@@ -271,6 +275,7 @@ static int ini_read(Config *c, const char *k, const char *v) {
     else if (!strcasecmp(k, "spell_info")) SC.spell_info = atoi(v) != 0 && strcasecmp(v, "off");
     else if (!strcasecmp(k, "monster_info")) SC.monster_info = atoi(v) != 0 && strcasecmp(v, "off");
     else if (!strcasecmp(k, "hero_info")) SC.hero_info = atoi(v) != 0 && strcasecmp(v, "off");
+    else if (!strcasecmp(k, "council_info")) SC.council_info = atoi(v) != 0 && strcasecmp(v, "off");
     else if (!strcasecmp(k, "time_info")) SC.time_info = atoi(v) != 0;
     else if (!strcasecmp(k, "terrain_panel")) SC.terrain_top = !strcasecmp(v, "top");
     else if (!strcasecmp(k, "terrain_info"))
@@ -428,6 +433,7 @@ static void start(Machine *m, const Config *c) {
     machine_panel_parchment = SC.panels_parchment;
     S.lore_monsters = SC.monster_info;
     S.hi_enabled = SC.hero_info;
+    S.cv_info = SC.council_info;
     S.hx_on = SC.terrain_info;
     S.hx_top = SC.terrain_top;
     S.hx_clock = SC.time_info;
@@ -482,7 +488,7 @@ static void dos_setup(Machine *m) {
     machine_enable_opl3(m);
     machine_enable_mpu(m);
     machine_enable_sb(m, 0x220, 7, 1);
-    m->cpu.hook_n = 32;   /* the modules use address hooks 0-29 */
+    m->cpu.hook_n = 36;   /* the modules use address hooks 0-35 */
 }
 
 static void program_loaded(Machine *m, const char *name, uint16_t load_seg) {
@@ -644,7 +650,7 @@ static void render_over(Machine *m, uint32_t *rgba, int w, int h) {
 
 static void title(Machine *m, char *buf, size_t n) {
     (void)m;
-    snprintf(buf, n, "%s", S.journal == 1 ? "Journal" : S.journal == 2 ? "Spell list" : S.journal == 3 ? "Bestiary" : "");
+    snprintf(buf, n, "%s", S.journal == 1 ? "Journal" : S.journal == 2 ? "Spell list" : S.journal == 3 ? "Bestiary" : S.journal == 4 ? S.tp_head : "");
 }
 
 /* ------------------------------------------------------------------ profile */

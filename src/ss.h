@@ -29,7 +29,7 @@ typedef struct SSState {
     uint32_t jr_menu_lin;      /* GAME.EXE: just after the Options menu returns its choice */
     uint32_t jr_list_lin, jr_bar_lin;   /* the Extras menu: its list of labels is pushed; the menu bar is laid out */
     int jr_auto;               /* show an entry by itself after the game refers to it */
-    int journal, jr_entry, jr_page, jr_pages, jr_last;   /* journal: 1 the journal, 2 the spell list, 3 the bestiary */
+    int journal, jr_entry, jr_page, jr_pages, jr_last;   /* journal: 1 the journal, 2 the spell list, 3 the bestiary, 4 a text of our own */
     int ref_sel, ref_entry, ref_page, ref_pages;   /* the spell list / bestiary: selected row; entry shown (-1: the index) */
     double ref_mx, ref_my;
     uint8_t jr_label_save[160];   /* DS bytes lent to the Extras menu's labels while it is open */
@@ -39,6 +39,11 @@ typedef struct SSState {
     int jr_pending, jr_pending_panel, jr_wait_release, jr_swallow_buttons, jr_swallow_key, jr_host_buttons;
     double jr_open_at;
     uint8_t jr_font[96 * 8]; int jr_font_ok;
+    /* a panel of text of our own (journal 4) */
+    char tp_head[40], tp_sub[40], tp_body[3000];
+    /* the refugee council (council.c) */
+    uint32_t cv_func_lin, cv_five_lin, cv_roll_lin, cv_mods_lin, cv_ref_end_lin, cv_fac_end_lin;
+    int cv_info, cv_away, cv_five, cv_answer, cv_ent, cv_delta, cv_roll[5], cv_raw[5];
 
     /* item information (iteminfo.c): a panel beneath the game's item window */
     int ii_enabled, ii_active;
@@ -123,6 +128,11 @@ extern SSState S;
 void machine_journal_game_loaded(Machine *m, uint16_t load_seg);
 int machine_journal_open(Machine *m, int entry);   /* entry 0: the last one */
 int machine_reference_open(Machine *m, int which);   /* 2 the spell list, 3 the bestiary */
+int machine_text_panel(Machine *m, const char *head, const char *sub, const char *body);   /* 4: our own text */
+/* council.c: the refugee council's vote (Extras > Council, and the scores after a vote) */
+void machine_council_game_loaded(Machine *m, uint16_t load_seg);
+int machine_council_hook(Machine *m, CPU *c);
+void machine_council_help(Machine *m);
 void machine_journal_close(Machine *m);
 int machine_journal_active(Machine *m);
 void machine_journal_tick(Machine *m);

@@ -10,7 +10,7 @@ C=${C:-core}
 CORE_CPU=386; CORE_SOUND="mt32 ogg"
 MT32=${MT32:-/opt/mt32emu-win}
 . $C/core.sh   # CORE_INC, CORE_SRC, CORE_HEADLESS_SRC, CORE_LIBS
-GAME_SRC="src/game.c src/journal.c src/iteminfo.c src/lore.c src/heroinfo.c src/speed.c src/path.c src/spells.c src/keys.c src/sfx.c"
+GAME_SRC="src/game.c src/journal.c src/iteminfo.c src/lore.c src/heroinfo.c src/speed.c src/path.c src/spells.c src/keys.c src/sfx.c src/council.c"
 CFLAGS="-O2 -std=gnu11 -Wall -Wno-unused-function -Wno-misleading-indentation -Wno-parentheses -Wno-format-truncation"
 mkdir -p build/win build/obj-win
 $RC -I src src/sse.rc -O coff -o build/win/sse_res.o

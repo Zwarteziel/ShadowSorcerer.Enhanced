@@ -60,9 +60,9 @@ static const char disk_error_text[52] = "WRITE DISK ERROR\r Please check disk\r 
 #define EMPTY_OFF 0x02E7
 static const char about_text[LENT_LEN] = "Shadow Sorceror\r\rVersion UK(B) 1.0";
 /* Vincent: a line between the windows and the on/off settings */
-static const char extras_rows[] = "Journal\0Bestiary\0Spells\0--------------\0Hex info : off\0Time info: off\0New music: off";   /* 84 bytes with the last 0 */
-#define ROWS_LIST (LENT_OFF + 84)  /* the rows' near pointers, then "": 16 bytes, up to LENT_OFF + 100 (of 135) */
-enum { ROW_JOURNAL, ROW_BESTIARY, ROW_SPELLS, ROW_LINE, ROW_HEXINFO, ROW_TIMEINFO, ROW_NEWMUSIC, EXTRAS_ROWS };
+static const char extras_rows[] = "Journal\0Bestiary\0Spells\0Council\0--------------\0Hex info : off\0Time info: off\0New music: off";   /* 92 bytes with the last 0 */
+#define ROWS_LIST (LENT_OFF + 92)  /* the rows' near pointers, then "": 18 bytes, up to LENT_OFF + 110 (of 135) */
+enum { ROW_JOURNAL, ROW_BESTIARY, ROW_SPELLS, ROW_COUNCIL, ROW_LINE, ROW_HEXINFO, ROW_TIMEINFO, ROW_NEWMUSIC, EXTRAS_ROWS };
 
 /* TEXT.DAT index -> journal entry */
 static const struct { int16_t text; int8_t entry; } refs[] = {
@@ -113,6 +113,7 @@ void ss_hook(void *host, CPU *c) {
         return;
     }
     if (lore) return;
+    if (machine_council_hook(m, c)) return;
     if (machine_heroinfo_hook(m, c)) return;
     if (machine_keys_hook(m, c)) return;
     if (machine_path_hook(m, c)) return;
@@ -163,6 +164,7 @@ void ss_hook(void *host, CPU *c) {
         case ROW_JOURNAL: machine_logf(m, 0, "journal: chosen in the Extras menu\n"); machine_journal_open(m, 0); break;
         case ROW_BESTIARY: machine_reference_open(m, 3); break;
         case ROW_SPELLS: machine_reference_open(m, 2); break;
+        case ROW_COUNCIL: machine_council_help(m); break;
         case ROW_HEXINFO:   /* the hover panel on the overland map on or off (Shift + left click stays) */
             S.hx_on = S.hx_on >= 2 ? 1 : 2; S.hx_changed = 1;
             machine_logf(m, 0, "keys: hex info %s (Extras menu)\n", S.hx_on >= 2 ? "on" : "off");
@@ -255,6 +257,7 @@ void machine_journal_game_loaded(Machine *m, uint16_t load_seg) {
     machine_numlock_game_loaded(m, load_seg);
     machine_keys_game_loaded(m, load_seg);
     machine_opl3_game_loaded(m, load_seg);
+    machine_council_game_loaded(m, load_seg);
     if (lin + sizeof text_read_sig >= MEM_SIZE || memcmp(m->mem + lin, text_read_sig, sizeof text_read_sig)) {
         machine_logf(m, 0, "journal: GAME.EXE text reader not found; no journal\n");
         return;
@@ -330,10 +333,12 @@ static int layout(const char *s, Line *out, int *pages) {
             if (!first_on_page) y += PARA_GAP;
             continue;
         }
+        if (s[i] == '\r') { i++; continue; }   /* a line break (tables) */
+        if (s[i] == '\f') { i++; if (!first_on_page) { page++; y = BODY_Y; } first_on_page = 1; continue; }   /* a new page */
         while (i < len && s[i] == ' ') i++;
         int end = i, last_space = -1;
-        while (end < len && end - i < COLS && s[end] != '\n') { if (s[end] == ' ') last_space = end; end++; }
-        if (end < len && end - i >= COLS && s[end] != ' ' && s[end] != '\n' && last_space > i) end = last_space;
+        while (end < len && end - i < COLS && s[end] != '\n' && s[end] != '\r' && s[end] != '\f') { if (s[end] == ' ') last_space = end; end++; }
+        if (end < len && end - i >= COLS && s[end] != ' ' && s[end] != '\n' && s[end] != '\r' && s[end] != '\f' && last_space > i) end = last_space;
         int e = end; while (e > i && s[e - 1] == ' ') e--;
         if (y + 8 > BODY_END) { page++; y = BODY_Y; }
         out[n].start = i; out[n].len = e - i; out[n].y = y + page * 1000; n++;
@@ -372,6 +377,22 @@ int machine_journal_open(Machine *m, int entry) {
     return 1;
 }
 void machine_journal_close(Machine *m) { S.journal = 0; }
+
+/* a panel of text of our own (S.journal 4): the council's explanation and its votes */
+int machine_text_panel(Machine *m, const char *head, const char *sub, const char *body) {
+    if (!S.jr_hook_lin) return 0;
+    machine_font_load(m);
+    snprintf(S.tp_head, sizeof S.tp_head, "%s", head);
+    snprintf(S.tp_sub, sizeof S.tp_sub, "%s", sub);
+    snprintf(S.tp_body, sizeof S.tp_body, "%s", body);
+    Line lines[MAX_LINES];
+    layout(S.tp_body, lines, &S.jr_pages);
+    S.jr_page = 0;
+    S.journal = 4;
+    S.jr_pending = 0; S.jr_wait_release = 0; S.jr_open_at = 0;
+    m->cpu.stop = 1;   /* the game waits from here */
+    return 1;
+}
 int machine_journal_active(Machine *m) { return S.journal; }
 
 /* the game's window has gone: open the entry a moment later */
@@ -508,7 +529,7 @@ int machine_journal_input_key(Machine *m, int sc, int ext, int down) {
         S.jr_swallow_key = sc;
         return 1;
     }
-    if (S.journal >= 2) {
+    if (S.journal == 2 || S.journal == 3) {
         if (down) { reference_key(m, sc); S.jr_swallow_key = sc; return 1; }
         if (sc == S.jr_swallow_key) { S.jr_swallow_key = 0; return 1; }
         return 0;
@@ -519,8 +540,8 @@ int machine_journal_input_key(Machine *m, int sc, int ext, int down) {
             case 0x01: case 0x24: machine_journal_close(m); break;              /* Esc, J */
             case 0x1C: case 0x39: case 0x51: case 0x50: page_next(m); break;   /* Enter, Space, PgDn, Down */
             case 0x49: case 0x48: if (S.jr_page > 0) S.jr_page--; break;    /* PgUp, Up */
-            case 0x4B: show(m, next_seen(m, S.jr_entry, -1)); break;          /* Left */
-            case 0x4D: show(m, next_seen(m, S.jr_entry, 1)); break;           /* Right */
+            case 0x4B: if (S.journal == 1) show(m, next_seen(m, S.jr_entry, -1)); break;          /* Left */
+            case 0x4D: if (S.journal == 1) show(m, next_seen(m, S.jr_entry, 1)); break;           /* Right */
             }
             S.jr_swallow_key = sc;
             return 1;
@@ -553,7 +574,7 @@ int machine_journal_filter_buttons(Machine *m, int buttons) {
     S.jr_host_buttons = buttons;
     if (machine_lore_click(m, pressed)) {
         S.jr_swallow_buttons |= pressed;
-    } else if (S.journal >= 2) {
+    } else if (S.journal == 2 || S.journal == 3) {
         if (pressed) reference_click(m, pressed);
         S.jr_swallow_buttons |= pressed;
     } else if (S.journal) {
@@ -618,7 +639,7 @@ static void border(uint32_t *px, int w, int h) {
 static void reference_render(Machine *m, uint32_t *px, int w, int h);
 void machine_journal_render(Machine *m, uint32_t *px, int w, int h) {
     if (!S.journal) return;
-    if (S.journal >= 2) { reference_render(m, px, w, h); return; }
+    if (S.journal == 2 || S.journal == 3) { reference_render(m, px, w, h); return; }
     if (w != 320 || h != 200) {   /* not the game's 320x200 picture: a plain background */
         for (int i = 0; i < w * h; i++) px[i] = 0xFF000000u;
     }
@@ -626,13 +647,14 @@ void machine_journal_render(Machine *m, uint32_t *px, int w, int h) {
     for (int i = 0; i < w * h; i++) px[i] = 0xFF000000u | ((px[i] >> 2) & 0x3F3F3Fu);
     border(px, w, h);
     char head[48];
-    snprintf(head, sizeof head, "Journal Entry %d", S.jr_entry);
+    if (S.journal == 4) snprintf(head, sizeof head, "%s", S.tp_head);
+    else snprintf(head, sizeof head, "Journal Entry %d", S.jr_entry);
     centred(m, px, w, h, 12, head, COL_HEAD);
-    centred(m, px, w, h, 22, journal_title[S.jr_entry], COL_INK);
+    centred(m, px, w, h, 22, S.journal == 4 ? S.tp_sub : journal_title[S.jr_entry], COL_INK);
     for (int x = TX; x < TX + COLS * 8; x++) put(px, w, h, x, 32, COL_DIM);
     static Line lines[MAX_LINES];
-    int pages, n = layout(journal_body[S.jr_entry], lines, &pages);
-    const char *s = journal_body[S.jr_entry];
+    const char *s = S.journal == 4 ? S.tp_body : journal_body[S.jr_entry];
+    int pages, n = layout(s, lines, &pages);
     for (int i = 0; i < n; i++)
         if (lines[i].y / 1000 == S.jr_page) text(m, px, w, h, TX, lines[i].y % 1000, s + lines[i].start, lines[i].len, COL_INK);
     for (int x = TX; x < TX + COLS * 8; x++) put(px, w, h, x, 178, COL_DIM);
@@ -643,7 +665,7 @@ void machine_journal_render(Machine *m, uint32_t *px, int w, int h) {
     int k = 0;
     if (pages > 1) k += snprintf(foot + k, sizeof foot - k, "Page %d/%d  ", S.jr_page + 1, pages);
     k += snprintf(foot + k, sizeof foot - k, more ? "Click: more" : "Click: close");
-    if (nseen > 1) snprintf(foot + k, sizeof foot - k, pages > 1 ? "  </>: other" : "  </>: other entries");
+    if (nseen > 1 && S.journal == 1) snprintf(foot + k, sizeof foot - k, pages > 1 ? "  </>: other" : "  </>: other entries");
     centred(m, px, w, h, 180, foot, COL_DIM);
 }
 
