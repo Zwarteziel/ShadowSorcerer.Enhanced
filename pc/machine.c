@@ -429,7 +429,6 @@ static void mpu_out(Machine *m, uint16_t port, uint8_t v) {
     }
     m->mpu_wsd = m->mpu_param = 0;
     if (v == 0xFF) { m->mpu_uart = 0; m->mpu_out_n = 0; m->mpu_out[m->mpu_out_n++] = 0xFE; }
-    else if (m->mpu_uart) return;   /* UART mode: only a reset is a command */
     else if (v == 0x3F) { m->mpu_uart = 1; if (m->mpu_out_n < 16) m->mpu_out[m->mpu_out_n++] = 0xFE; }
     else {
         if (v >= 0xD0 && v <= 0xDF) m->mpu_wsd = 1;

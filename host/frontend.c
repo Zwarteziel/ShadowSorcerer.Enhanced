@@ -165,7 +165,7 @@ static void config_write(const char *path, const Config *c) {
             "; Expert: pass your own command line to the game instead (e.g. %s)\n"
             "args=%s\n\n",
             GAME.sound_help ? GAME.sound_help : "; Sound: 1 (or adlib) = AdLib, speaker = PC speaker, 0 = off\n",
-            c->sound == 2 ? "sb" : c->sound == 3 ? "speaker" : (c->sound ? "adlib" : "off"), c->volume,
+            GAME.sound_on_off ? (c->sound ? "on" : "off") : c->sound == 2 ? "sb" : c->sound == 3 ? "speaker" : (c->sound ? "adlib" : "off"), c->volume,
             c->key_rate, c->key_delay, GAME.args_example ? GAME.args_example : "", c->args);
     } else fprintf(f,
         "; Joystick: auto (on when a gamepad or joystick is connected at start, or\n"
@@ -381,7 +381,7 @@ static void config_load(Config *cfg, const char *path) {
             else if (!strcmp(k, "mips")) { cfg->mips = atof(v); if (cfg->mips < 0.5) cfg->mips = 0.5; if (cfg->mips > 400) cfg->mips = 400; }
             else if (GAME.ini_read && GAME.ini_read(cfg, k, v)) { /* game-specific */ }
             else if (!strcmp(k, "joystick")) cfg->joystick = !strcmp(v, "on") || !strcmp(v, "1") ? 1 : (!strcmp(v, "off") || !strcmp(v, "0") ? 0 : -1);
-            else if (!strcmp(k, "sound")) cfg->sound = !SDL_strcasecmp(v, "sb") || !SDL_strcasecmp(v, "soundblaster") ? 2 : !SDL_strcasecmp(v, "adlib") ? 1 : !SDL_strcasecmp(v, "speaker") || !SDL_strcasecmp(v, "pc") || !SDL_strcasecmp(v, "pcspeaker") ? 3 : !SDL_strcasecmp(v, "off") ? 0 : atoi(v);
+            else if (!strcmp(k, "sound")) cfg->sound = !SDL_strcasecmp(v, "sb") || !SDL_strcasecmp(v, "soundblaster") ? 2 : !SDL_strcasecmp(v, "adlib") ? 1 : !SDL_strcasecmp(v, "speaker") || !SDL_strcasecmp(v, "pc") || !SDL_strcasecmp(v, "pcspeaker") ? 3 : !SDL_strcasecmp(v, "off") ? 0 : !SDL_strcasecmp(v, "on") ? 1 : atoi(v);
             else if (!strcmp(k, "volume")) cfg->volume = atoi(v);
             else if (!strcmp(k, "speaker")) cfg->speaker = !SDL_strcasecmp(v, "tandy") ? 2 : (!SDL_strcasecmp(v, "adlib") || !SDL_strcasecmp(v, "fm") ? 1 : 0);
             else if (!strcmp(k, "args")) snprintf(cfg->args, sizeof cfg->args, "%s", v);
