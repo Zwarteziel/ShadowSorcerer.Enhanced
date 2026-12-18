@@ -15,6 +15,7 @@
 #include "ss.h"
 #include "hle.h"
 #include "game.h"
+#include "roms.h"
 #include "host.h"
 #include "version.h"
 
@@ -196,10 +197,11 @@ static void ini_write(FILE *f, const Config *c) {
         "; (or part of it) of a MIDI port, e.g. UM-ONE for a real MT-32. The MIDI ports of\n"
         "; this PC are listed in " LOG_NAME ".\n"
         "mt32_device=%s\n"
-        "; Folder with the ROM files (MT32_CONTROL.ROM, MT32_PCM.ROM and/or the CM-32L ones).\n"
-        "; Empty = look for a folder mt32-roms next to this program, in the game folder and\n"
-        "; the two folders above it, and in DOSBox Staging's folder (%%LOCALAPPDATA%%\\DOSBox\\\n"
-        "; mt32-roms); then for the ROM files loose in the game folder or next to this program.\n"
+        "; Folder with the MT-32 and/or CM-32L ROM files. The ROMs are recognised by their\n"
+        "; content, so the names of the files and folders do not matter. Empty = look next\n"
+        "; to this program, in the game folder and the two folders above it, and in DOSBox\n"
+        "; Staging's folder (%%LOCALAPPDATA%%\\DOSBox): in folders called mt32-roms, MT-32,\n"
+        "; roms ... first, then two folders deep. Which ROMs were found is in the log.\n"
         "mt32_roms=%s\n"
         "; 1 = a pause after each SysEx message, which a real MT-32 of the first generation\n"
         "; needs (\"Exc. Buffer overflow\" otherwise). Only used for a MIDI port.\n"
@@ -320,28 +322,30 @@ static int find_below(const char *root, const char *name, int depth, char *out, 
     }
     return 0;
 }
-static int probe_mt32(const char *dir) {
-    return file_exists_ci(dir, "MT32_CONTROL.ROM", NULL, 0) || file_exists_ci(dir, "CM32L_CONTROL.ROM", NULL, 0);
-}
-/* the MT-32 ROM folder: the one in the ini file, or mt32-roms next to the
- * program, in the game folder or above it, or in DOSBox Staging's folder */
-static int find_rom_dir(const char *gamedir, char *out, size_t outsz) {
-    char base[1100], cand[10][1300]; int n = 0;
+/* The MT-32 / CM-32L ROMs, recognised by their content (core sound/roms.c),
+ * so the names of the files and folders do not matter: in the folder in the
+ * ini file, else next to the program, in the game folder and the two folders
+ * above it, and in DOSBox Staging's folder; folders called mt32-roms, MT-32,
+ * roms ... first, then any folder two levels deep (BloodNet Enhanced's
+ * mt32-roms next to the game too). model: "cm32l" or "mt32" (the other is
+ * taken when the wanted one is missing). */
+static RomSet rom_set;
+static int find_rom_dir(const char *gamedir, const char *model, char *out, size_t outsz) {
+    char base[1100], cand[6][1300]; const char *roots[6]; int n = 0;
     host_path("", base, sizeof base);
     if (SC.mt32_roms[0]) snprintf(cand[n++], sizeof cand[0], "%s", SC.mt32_roms);
     else {
-        snprintf(cand[n++], sizeof cand[0], "%smt32-roms", base);
-        snprintf(cand[n++], sizeof cand[0], "%s/mt32-roms", gamedir);
-        snprintf(cand[n++], sizeof cand[0], "%s/../mt32-roms", gamedir);
-        snprintf(cand[n++], sizeof cand[0], "%s/../../mt32-roms", gamedir);
-        const char *la = getenv("LOCALAPPDATA");
-        if (la) snprintf(cand[n++], sizeof cand[0], "%s/DOSBox/mt32-roms", la);
-        snprintf(cand[n++], sizeof cand[0], "%s", gamedir);   /* the ROM files loose in the game folder */
         snprintf(cand[n++], sizeof cand[0], "%s.", base);
-        snprintf(cand[n++], sizeof cand[0], "%s/Bloodnet/mt32-roms", gamedir);   /* next to BloodNet Enhanced */
+        snprintf(cand[n++], sizeof cand[0], "%s", gamedir);
+        snprintf(cand[n++], sizeof cand[0], "%s/..", gamedir);
+        snprintf(cand[n++], sizeof cand[0], "%s/../..", gamedir);
+        const char *la = getenv("LOCALAPPDATA");
+        if (la) snprintf(cand[n++], sizeof cand[0], "%s/DOSBox", la);
     }
-    for (int i = 0; i < n; i++) if (probe_mt32(cand[i])) { snprintf(out, outsz, "%s", cand[i]); return 1; }
-    return 0;
+    for (int i = 0; i < n; i++) roots[i] = cand[i];
+    if (!roms_find(ROMS_MT32, roots, n, model, &rom_set)) return 0;
+    snprintf(out, outsz, "%s", rom_set.dir);
+    return 1;
 }
 
 /* ------------------------------------------------------------------ the music */
@@ -378,7 +382,7 @@ static void resolve_music(const char *gamedir) {
     }
     if (mus == MUSIC_CM32L) { mus = MUSIC_MT32; MU.model = 0; }
     else if (mus == MUSIC_MT32 && SC.music == MUSIC_MT32) MU.model = 1;
-    if (mus == MUSIC_MT32 && device_emulated() && !find_rom_dir(gamedir, MU.rom_dir, sizeof MU.rom_dir)) {
+    if (mus == MUSIC_MT32 && device_emulated() && !find_rom_dir(gamedir, MU.model ? "mt32" : "cm32l", MU.rom_dir, sizeof MU.rom_dir)) {
         if (SC.music == MUSIC_MT32 || SC.music == MUSIC_CM32L)
             snprintf(MU.missing, sizeof MU.missing, "%s: ROMs not found. ", SC.music == MUSIC_CM32L ? "CM-32L" : "MT-32");
         mus = MUSIC_ADLIB;

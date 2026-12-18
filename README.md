@@ -65,11 +65,12 @@ _Controls_
    up to four folders below it or three above it; `gamedir=` in the ini file
    sets it by hand.
    
-2. For MT-32 or CM-32L music: put the ROM files (`MT32_CONTROL.ROM` and
-   `MT32_PCM.ROM`, and/or `CM32L_CONTROL.ROM` and `CM32L_PCM.ROM`) in a folder
-   `mt32-roms` in the game folder, or loose in the game folder. The program also
-   finds the ROMs of DOSBox Staging (`%LOCALAPPDATA%\DOSBox\mt32-roms`). Without
-   ROM files the game plays AdLib music.
+2. For MT-32 or CM-32L music: put the ROM files in the game folder or a folder
+   in it (`mt32-roms`, for instance). The ROMs are recognised by their content,
+   so the names of the files and folders do not matter. The program looks next
+   to itself, in the game folder and the two folders above it, and in DOSBox
+   Staging's folder (`%LOCALAPPDATA%\DOSBox`), up to two folders deep; the log
+   says which ROMs it found where. Without ROM files the game plays AdLib music.
    
 3. _**Optional**_: for the music and sound effects of NancyGold's remake: download
    [her version](https://nancygold.itch.io/shadow-sorcerer) and copy its
@@ -116,7 +117,9 @@ button to close. The game waits meanwhile.
   files are read). The game plays and sounds as in 1.1.0.
   Extras > Council explains how the refugee council decides, and after you
   address the council a panel shows each leader's roll and vote
-  (`council_info=0` in the ini file switches it off).
+  (`council_info=0` in the ini file switches it off). The MT-32 and CM-32L
+  ROMs are recognised by their content, wherever they are and whatever they
+  are called.
 - **1.1.0** - First public release
 
 ## Building from source
