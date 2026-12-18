@@ -48,7 +48,7 @@ done
 python3 "$T/make_mod.py" test.mod
 python3 "$T/make_mid.py" test.mid
 command -v oggenc > /dev/null && python3 "$T/make_wav.py" tone.wav && oggenc -Q --serial 1 -q 3 -o test.ogg tone.wav || true
-mkdir -p pl && for f in "$T/players.c" $C/sound/oplmus.c $C/sound/midi.c $C/sound/mod.c $C/sound/pcm.c $C/third_party/opl3.c; do cc -O2 -std=gnu11 -w $CORE_INC -I$C/sound -c "$f" -o pl/$(basename "$f" .c).o; done
+mkdir -p pl && for f in "$T/players.c" $C/sound/oplmus.c $C/sound/midi.c $C/sound/roms.c $C/sound/mod.c $C/sound/pcm.c $C/third_party/opl3.c; do cc -O2 -std=gnu11 -w $CORE_INC -I$C/sound -c "$f" -o pl/$(basename "$f" .c).o; done
 g++ -o players pl/*.o $CORE_CXX_OBJ $CORE_LIBS -lm
 got=$(./players test.mid test.mod test.ogg)
 if [ "$got" = "$(cat "$T/expected-players.txt")" ]; then echo "OK    players"; else echo "FAIL  players"; echo "$got" | diff "$T/expected-players.txt" - | sed 's/^/      /'; fail=1; fi

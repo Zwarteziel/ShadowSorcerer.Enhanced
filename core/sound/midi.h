@@ -26,8 +26,16 @@ typedef struct {
 /* emulated MT-32: 0 = CM-32L ROMs when present (the LAPC-I most games were
  * written for), 1 = MT-32 ROMs when present */
 void synth_set_mt32_model(int mt32);
+/* emulated Sound Canvas: cut-off of the analog output filter (first order),
+ * like the real unit and DOSBox Staging's default; 0 = off. Default 11000.
+ * Set before synth_open. */
+void synth_set_sc55_filter(int hz);
+/* emulated Sound Canvas: the preferred ROM set when several are found
+ * ("SC-55-v1.21", "SC-55mk2-v1.01" ...: DOSBox Staging's folder names) */
+void synth_set_sc55_model(const char *model);
 /* Opens a synthesizer. For SYNTH_MT32EMU and SYNTH_SC55 'arg' is the ROM
- * folder, for SYNTH_PORT (part of) the MIDI port's name. rev0: wait after
+ * folder (the ROMs are recognised by their content: any file names, also in
+ * its subfolders; sound/roms.h finds such a folder), for SYNTH_PORT (part of) the MIDI port's name. rev0: wait after
  * SysEx messages, for a real MT-32 of the first generation. NULL on failure,
  * with the reason in err. */
 Synth *synth_open(int kind, const char *arg, int rate, int rev0, char *err, int errlen);

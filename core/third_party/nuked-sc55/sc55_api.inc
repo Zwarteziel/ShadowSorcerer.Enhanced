@@ -1,7 +1,6 @@
 /* ---- ZWZ.DOS.Enhanced.Core (from BloodNet Enhanced): library interface to the Nuked-SC55 core ----
- * Appended to mcu.cpp (needs its static state). Loads a ROM set from a
- * folder (the layout of DOSBox Staging's soundcanvas-roms: SC-55 files
- * sc55_*.bin, SC-55mk2 files rom1.bin ...), takes MIDI bytes and renders
+ * Appended to mcu.cpp (needs its static state). Loads a ROM set from its
+ * files (found by their content: sound/roms.c), takes MIDI bytes and renders
  * stereo samples at the chip's own rate. */
 static short *sc55_out;
 static int sc55_out_left, sc55_out_n;
@@ -28,34 +27,31 @@ static int sc55_read(const std::string &path, uint8_t *dst, size_t want, size_t 
     return got ? n > 0 : n == want;
 }
 
-extern "C" int sc55_open(const char *dir, char *err, int errlen)
+extern "C" int sc55_render(short *out, int frames);
+/* a ROM set by its files (sound/roms.c finds them by their content):
+ * mk1 = SC-55 (rom1, rom2, three wave ROMs), else SC-55mk2 (rom1, rom2, two
+ * wave ROMs and the sub-CPU's ROM) */
+extern "C" int sc55_open_files(const char *f_rom1, const char *f_rom2, const char *const *f_wave, const char *f_smrom, int mk1, char *err, int errlen)
 {
-    std::string d(dir);
-    std::string p1 = d + "/sc55_rom1.bin";
-    FILE *t = fopen(p1.c_str(), "rb");
-    int mk1 = t != NULL;
-    if (t) fclose(t);
     memset(&mcu, 0, sizeof(mcu_t));
     mcu_mk1 = mk1; mcu_cm300 = 0; mcu_st = 0; mcu_jv880 = 0; mcu_scb55 = 0; mcu_sc155 = 0;
     romset = mk1 ? ROM_SET_MK1 : ROM_SET_MK2;
-    const char *n_rom1 = mk1 ? "sc55_rom1.bin" : "rom1.bin", *n_rom2 = mk1 ? "sc55_rom2.bin" : "rom2.bin";
     size_t got = 0;
-    if (!sc55_read(d + "/" + n_rom1, rom1, ROM1_SIZE, NULL)) { snprintf(err, errlen, "%s/%s missing", dir, n_rom1); return 0; }
-    if (!sc55_read(d + "/" + n_rom2, rom2, ROM2_SIZE, &got) || (got != ROM2_SIZE && got != ROM2_SIZE / 2)) { snprintf(err, errlen, "%s/%s missing", dir, n_rom2); return 0; }
+    if (!sc55_read(f_rom1, rom1, ROM1_SIZE, NULL)) { snprintf(err, errlen, "%s cannot be read", f_rom1); return 0; }
+    if (!sc55_read(f_rom2, rom2, ROM2_SIZE, &got) || (got != ROM2_SIZE && got != ROM2_SIZE / 2)) { snprintf(err, errlen, "%s cannot be read", f_rom2); return 0; }
     rom2_mask = (int)got - 1;
     if (mk1) {
-        const char *w[3] = {"sc55_waverom1.bin", "sc55_waverom2.bin", "sc55_waverom3.bin"};
         uint8_t *dst[3] = {waverom1, waverom2, waverom3};
         for (int i = 0; i < 3; i++) {
-            if (!sc55_read(d + "/" + w[i], tempbuf, 0x100000, NULL)) { snprintf(err, errlen, "%s/%s missing", dir, w[i]); return 0; }
+            if (!sc55_read(f_wave[i], tempbuf, 0x100000, NULL)) { snprintf(err, errlen, "%s cannot be read", f_wave[i]); return 0; }
             unscramble(tempbuf, dst[i], 0x100000);
         }
     } else {
-        if (!sc55_read(d + "/waverom1.bin", tempbuf, 0x200000, NULL)) { snprintf(err, errlen, "%s/waverom1.bin missing", dir); return 0; }
+        if (!sc55_read(f_wave[0], tempbuf, 0x200000, NULL)) { snprintf(err, errlen, "%s cannot be read", f_wave[0]); return 0; }
         unscramble(tempbuf, waverom1, 0x200000);
-        if (!sc55_read(d + "/waverom2.bin", tempbuf, 0x100000, NULL)) { snprintf(err, errlen, "%s/waverom2.bin missing", dir); return 0; }
+        if (!sc55_read(f_wave[1], tempbuf, 0x100000, NULL)) { snprintf(err, errlen, "%s cannot be read", f_wave[1]); return 0; }
         unscramble(tempbuf, waverom2, 0x100000);
-        if (!sc55_read(d + "/rom_sm.bin", sm_rom, ROMSM_SIZE, NULL)) { snprintf(err, errlen, "%s/rom_sm.bin missing", dir); return 0; }
+        if (!sc55_read(f_smrom, sm_rom, ROMSM_SIZE, NULL)) { snprintf(err, errlen, "%s cannot be read", f_smrom); return 0; }
     }
     LCD_Init();
     MCU_Init();
@@ -64,6 +60,15 @@ extern "C" int sc55_open(const char *dir, char *err, int errlen)
     SM_Reset();
     PCM_Reset();
     sc55_carry_n = 0;
+    {   /* the firmware boots for about two seconds (emulated) before it reads
+         * MIDI; a real unit is switched on long before the game starts, so the
+         * boot runs now, without sound, and the game's first notes are not
+         * late (it takes a few hundredths of a second) */
+        int rate = mk1 ? 64000 : 66207;
+        static short scratch[2 * 640];
+        for (int n = 0; n < rate * 5 && !(dev_register[DEV_SCR] & 16); n += 640) sc55_render(scratch, 640);
+        sc55_carry_n = 0;
+    }
     return mk1 ? 64000 : 66207;
 }
 

@@ -54,6 +54,9 @@ typedef struct GameInfo {
     /* PAD_ACTION games: the ini comment lines for sound= ("; " in front of
      * each, "\n" after each); NULL = a short general one */
     const char *sound_help;
+    /* PAD_ACTION games where sound= is only on or off: written as on/off
+     * (else 1 is written as adlib) */
+    int sound_on_off;
     /* ini comment lines for mips= and for frame_rate= (each "; ...\n");
      * NULL = the core's, written for the flight games */
     const char *mips_help, *fps_help;
