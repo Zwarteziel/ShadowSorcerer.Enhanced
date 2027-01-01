@@ -2,14 +2,15 @@
 #ifndef LWAC_CONFIG_H
 #define LWAC_CONFIG_H
 
-#define STK_BUTTONS 12
+#define STK_BUTTONS 32
 
 typedef struct Config {
     char gamedir[1024];
     char args[128];
     double mips;
     double frame_rate;   /* frames per second in the 3D view, 0 = as fast as the CPU allows */
-    int frame_pacing;    /* 1 = frame_rate fitted to the monitor (a rate that divides its refresh rate) */
+    int frame_pacing;    /* 1 = frame_rate fitted to the monitor (a rate that divides its refresh rate);
+                          * 0 = kept (fps_by_clock: only fitted to the game's timer) */
     int fullscreen;
     int width, height;
     int scale_mode;      /* 0 nearest, 1 linear, 2 sharp (integer prescale + linear) */
@@ -36,6 +37,10 @@ typedef struct Config {
     int monitor;         /* -1 auto (as the game), 0 VGA monitor, 1 EGA monitor */
     int renderer_sdl;    /* 1 = SDL renderer (no shaders) */
     int sky_bands;       /* GameInfo.post_render on (e.g. bands of colour in the sky) */
+    int ground_dots;     /* ground dots (GameInfo.dots_help), 0 = off (default) */
+    int ground_dots_randomize; /* 0 = a neat grid (default), 1 = scattered around it */
+    int ground_dots_spacing; /* feet between them (GameInfo.dots_spacing) */
+    int ground_dots_sea; /* 1 = on water too (default), 0 = only on land */
     int hires;           /* experimental high-resolution 3D view: 0 off, 2..4 = factor */
     char pad[32][32];    /* gamepad button mapping strings, by SDL_GamepadButton */
     char pad_lt[32], pad_rt[32];
@@ -43,7 +48,7 @@ typedef struct Config {
     int rstick_views;
     int diag_keys;       /* Ctrl+F2, Ctrl+F3 and Ctrl+F5 (for testing) */
     /* flight stick: any joystick that is not a gamepad */
-    char stk[STK_BUTTONS][32]; /* button1..button12 */
+    char stk[STK_BUTTONS][32]; /* button1..button32 */
     int stk_ax_x, stk_ax_y, stk_ax_thr, stk_ax_rud; /* axis numbers, -1 = not used */
     int stk_thr_invert, stk_hat_views;
     float stk_deadzone;

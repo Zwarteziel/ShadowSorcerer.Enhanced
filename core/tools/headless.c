@@ -100,6 +100,7 @@ static void hshot(Machine *m, const char *arg) {
     free(buf);
 }
 
+static double point_x, point_y;
 int main(int argc, char **argv) {
     if (argc < 4) { fprintf(stderr, "usage\n"); return 1; }
     /* args: as given, otherwise what the game builds from its default settings */
@@ -143,10 +144,10 @@ int main(int argc, char **argv) {
         host_cfg = c;   /* what host_config() gives the game profile */
         GAME.start(m, &c);
     }
-    Ev ev[512]; int nev = 0;
+    static Ev ev[8192]; int nev = 0;
     FILE *sf = fopen(argv[3], "r");
     char line[256];
-    while (sf && fgets(line, sizeof line, sf) && nev < 512) {
+    while (sf && fgets(line, sizeof line, sf) && nev < 8192) {
         if (line[0] == '#' || line[0] == '\n') continue;
         Ev *e = &ev[nev];
         e->arg[0] = 0;
@@ -168,6 +169,10 @@ int main(int argc, char **argv) {
             else if (!strcmp(e->cmd, "hshot")) hshot(m, e->arg);
             else if (!strcmp(e->cmd, "hsrc")) machine_set_hires_sources(m, atoi(e->arg));
             else if (!strcmp(e->cmd, "hhold")) m->hires_hold = atoi(e->arg);
+            else if (!strcmp(e->cmd, "dots")) m->ground_dots = atoi(e->arg);
+            else if (!strcmp(e->cmd, "dotsrandom")) m->dots_random = atoi(e->arg);
+            else if (!strcmp(e->cmd, "dotsspacing")) m->dots_spacing = atoi(e->arg);
+            else if (!strcmp(e->cmd, "dotsnosea")) m->dots_no_sea = atoi(e->arg);
             else if (!strcmp(e->cmd, "fps")) {
                 /* sample the framebuffer every 2 ms for N ms and count changes */
                 double dur = atof(e->arg); uint32_t last = 0; int changes = 0; uint32_t b0 = m->cpu.vram_blits, by0 = m->cpu.vram_bytes;
@@ -214,7 +219,7 @@ int main(int argc, char **argv) {
                     machine_run(m, 60000); t += 120;
                 }
             } else if (!strcmp(e->cmd, "mouse")) {
-                double x, y; sscanf(e->arg, "%lf %lf", &x, &y); machine_mouse_abs(m, x, y);
+                double x, y; sscanf(e->arg, "%lf %lf", &x, &y); if (GAME.mouse_menu && GAME.mouse_menu(m)) { point_x = x; point_y = y; GAME.mouse_at(m, x, y, 0); } else machine_mouse_abs(m, x, y);
             } else if (!strcmp(e->cmd, "gkey") && GAME.key) {
                 int sc = 0, mods = 0; sscanf(e->arg, "%d %x", &sc, &mods);
                 GAME.key(m, sc, 1, 0, mods); machine_run(m, 80000); t += 80; GAME.key(m, sc, 0, 0, mods);
@@ -226,7 +231,7 @@ int main(int argc, char **argv) {
             } else if (!strcmp(e->cmd, "click")) {
                 int b = atoi(e->arg); machine_mouse_buttons(m, b); machine_run(m, 100000); t += 100; machine_mouse_buttons(m, 0);
             } else if (!strcmp(e->cmd, "mbtn")) {
-                machine_mouse_buttons(m, atoi(e->arg));
+                if (GAME.mouse_menu && GAME.mouse_menu(m)) GAME.mouse_at(m, point_x, point_y, atoi(e->arg)); else machine_mouse_buttons(m, atoi(e->arg));
             } else if (!strcmp(e->cmd, "rel")) {
                 int dx, dy; sscanf(e->arg, "%d %d", &dx, &dy); machine_mouse_move(m, dx, dy);
             } else if (!strcmp(e->cmd, "dump")) {

@@ -29,7 +29,7 @@ enum { CPU_286 = 0, CPU_8086, CPU_386 };   /* CPU.model */
 
 /* 1 MB + HMA */
 #define MEM_SIZE (0x110000 + 16)
-#define CPU_HOOKS 40
+#define CPU_HOOKS 48
 
 typedef struct CPU CPU;
 
@@ -104,12 +104,26 @@ struct CPU {
      * linear address wt_tag_src in wt_tag[i] (the renderer's scanline) */
     uint16_t *wt_tag;
     uint32_t wt_tag_src;
+    /* who wrote what: a write to linear address wo_lo + i (i < wo_len)
+     * stores in wo_ip[i] the host's tag wo_tag if it is not 0 (the host
+     * sets it when the game enters and leaves its drawing routines), else
+     * the offset of the writing instruction if it is in segment wo_cs,
+     * else 0xFFFF. E.g. to tell which routine drew each pixel of a frame.
+     * Independent of wt_*. 8086/286 interpreter only. */
+    uint32_t wo_lo, wo_len;
+    uint16_t *wo_ip;
+    uint16_t wo_cs, wo_tag;
     /* data flow: rd_last is the linear address of the last data read; a
      * write to linear address sh_lo + i (i < sh_len) calls sh_hook, which
      * can tell from rd_last where the value came from. sh_len = 0: off. */
     uint32_t rd_last;
     uint32_t sh_lo, sh_len;
     void (*sh_hook)(void *host, CPU *c, uint32_t a);
+    /* the usual case without the call: with sh_tag set (a value per word of
+     * the region) a word written takes the tag of the word read last, 0 if
+     * that was outside the region. The tags of the four words from word
+     * sh_fixed on are the host's: the game's writes leave them. */
+    uint32_t *sh_tag; uint32_t sh_fixed;
 };
 
 /* the 16-bit and 8-bit registers, readable and writable (lvalues) */

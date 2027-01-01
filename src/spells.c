@@ -65,19 +65,16 @@ void machine_spells_game_loaded(Machine *m, uint16_t load_seg) {
     machine_logf(m, 0, "spells: fireball %s, charm/hold/sleep/web %s\n",
                  S.fireball_target ? "bursts on the chosen point" : "original",
                  S.spell_aim ? "take the clicked target" : "original");
-    if (!S.fireball_target && !S.spell_aim) return;
     if (base + DISTURB_OFF + 16 < MEM_SIZE && !memcmp(m->mem + base + DISTURB_OFF, disturb_sig, sizeof disturb_sig)) {
         S.spell_disturb_lin = m->cpu.hook_lin[19] = base + DISTURB_OFF;
     } else {
         machine_logf(m, 0, "spells: record_disturb_quads not found; spells as the original\n");
         return;
     }
-    if (S.spell_aim) {
-        if (!memcmp(m->mem + base + LAUNCH_CALL_OFF, launch_sig, sizeof launch_sig))
-            S.spell_launch_lin = m->cpu.hook_lin[20] = base + LAUNCH_CALL_OFF;
-        else
-            machine_logf(m, 0, "spells: spell launch not found; charm/hold/sleep/web as the original\n");
-    }
+    if (!memcmp(m->mem + base + LAUNCH_CALL_OFF, launch_sig, sizeof launch_sig))
+        S.spell_launch_lin = m->cpu.hook_lin[20] = base + LAUNCH_CALL_OFF;
+    else
+        machine_logf(m, 0, "spells: spell launch not found; charm/hold/sleep/web as the original\n");
 }
 
 static int skip_disturb(CPU *c, uint32_t sp) {
@@ -96,6 +93,7 @@ int machine_spells_hook(Machine *m, CPU *c) {
     #define W(o) ((int16_t)(d[(o) & 0xFFFF] | d[((o) + 1) & 0xFFFF] << 8))
     if (lin == S.spell_launch_lin) {   /* effect_publish(kind, ...) is about to be called */
         int kind = (int16_t)mem_rw(c, sp);
+        if (!S.spell_aim) { memset(aim, 0, sizeof aim); return 1; }   /* no stale target when it is switched on again */
         if (!aimed_kind(kind)) return 1;
         for (int i = 0; i < EFFECT_COUNT; i++)
             if (!W(EFFECTS + 16 * i)) {   /* the slot effect_publish takes */

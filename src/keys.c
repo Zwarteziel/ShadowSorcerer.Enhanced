@@ -30,6 +30,7 @@
 
 void machine_keys_hx_game_loaded(Machine *m, uint16_t load_seg);
 int machine_keys_mainloop(Machine *m, CPU *c);
+static void g_key_follow(Machine *m);
 
 #define G_KEY_OFF   0x6D50
 #define MSGBOX_OFF  0x4918
@@ -61,8 +62,11 @@ void machine_keys_game_loaded(Machine *m, uint16_t load_seg) {
     S.about_entry_lin = S.about_drawn_lin = 0;
     m->cpu.hook_lin[26] = m->cpu.hook_lin[27] = 0;
     S.about_active = 0;
+    S.g_key_lin = 0; S.g_key_done = 0;
+    if (base + G_KEY_OFF + sizeof g_key_sig < MEM_SIZE && !memcmp(m->mem + base + G_KEY_OFF, g_key_sig, sizeof g_key_sig)) S.g_key_lin = base + G_KEY_OFF;
     if (S.kbd_modern) {
         uint32_t at = base + G_KEY_OFF;
+        S.g_key_done = S.g_key_lin != 0;
         if (at + sizeof g_key_sig < MEM_SIZE && !memcmp(m->mem + at, g_key_sig, sizeof g_key_sig)) {
             memcpy(m->mem + at, g_key_new, sizeof g_key_new);
             machine_logf(m, 0, "keys: 'g' no longer gives the melee order\n");
@@ -78,6 +82,24 @@ void machine_keys_game_loaded(Machine *m, uint16_t load_seg) {
         S.about_entry_lin = m->cpu.hook_lin[26] = base + MSGBOX_OFF;
         S.about_drawn_lin = m->cpu.hook_lin[27] = base + MSGDRAWN_OFF;
     } else machine_logf(m, 0, "keys: About text not found; version line left out\n");
+}
+
+/* The 'g' key follows keyboard= when that changes in the settings menu: put in
+ * at a pass of GAME.EXE's main loop, so never while the code there has a
+ * window open. */
+static void g_key_follow(Machine *m) {
+    if (!S.g_key_lin || S.g_key_done == S.kbd_modern) return;
+    const uint8_t *from = S.kbd_modern ? g_key_sig : g_key_new, *to = S.kbd_modern ? g_key_new : g_key_sig;
+    if (!memcmp(m->mem + S.g_key_lin, from, sizeof g_key_sig)) memcpy(m->mem + S.g_key_lin, to, sizeof g_key_sig);
+    S.g_key_done = S.kbd_modern;
+}
+/* keyboard= changed: let go of what the keys hold */
+void machine_keys_modern(Machine *m, int on) {
+    if (S.kbd_modern == on) return;
+    S.kbd_modern = on;
+    S.kbm_keys = S.kbm_buttons = 0;
+    memset(S.kbm_click, 0, sizeof S.kbm_click);
+    machine_mouse_buttons(m, S.host_buttons);
 }
 
 int machine_keys_hook(Machine *m, CPU *c) {
@@ -294,6 +316,7 @@ int machine_keys_mainloop(Machine *m, CPU *c) {
     uint32_t lin = ((uint32_t)c->s[CS] << 4) + c->ip;
     if (!lin || lin != S.hx_loop_lin) return 0;
     S.hx_loop_us = m->time_us;
+    g_key_follow(m);
     return 1;
 }
 

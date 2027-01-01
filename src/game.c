@@ -13,6 +13,7 @@
 #include <strings.h>
 #include <sys/stat.h>
 #include "ss.h"
+#include "ss_menu.h"
 #include "hle.h"
 #include "game.h"
 #include "roms.h"
@@ -329,8 +330,7 @@ static int find_below(const char *root, const char *name, int depth, char *out, 
  * roms ... first, then any folder two levels deep (BloodNet Enhanced's
  * mt32-roms next to the game too). model: "cm32l" or "mt32" (the other is
  * taken when the wanted one is missing). */
-static RomSet rom_set;
-static int find_rom_dir(const char *gamedir, const char *model, char *out, size_t outsz) {
+static int find_roms(const char *gamedir, const char *model, RomSet *set) {
     char base[1100], cand[6][1300]; const char *roots[6]; int n = 0;
     host_path("", base, sizeof base);
     if (SC.mt32_roms[0]) snprintf(cand[n++], sizeof cand[0], "%s", SC.mt32_roms);
@@ -343,8 +343,12 @@ static int find_rom_dir(const char *gamedir, const char *model, char *out, size_
         if (la) snprintf(cand[n++], sizeof cand[0], "%s/DOSBox", la);
     }
     for (int i = 0; i < n; i++) roots[i] = cand[i];
-    if (!roms_find(ROMS_MT32, roots, n, model, &rom_set)) return 0;
-    snprintf(out, outsz, "%s", rom_set.dir);
+    return roms_find(ROMS_MT32, roots, n, model, set);
+}
+static int find_rom_dir(const char *gamedir, const char *model, char *out, size_t outsz) {
+    static RomSet set;
+    if (!find_roms(gamedir, model, &set)) return 0;
+    snprintf(out, outsz, "%s", set.dir);
     return 1;
 }
 
@@ -397,6 +401,49 @@ static void build_args(const Config *c, int joy, char *out, size_t n) {
     snprintf(out, n, "%s", music_args[MU.music]);
 }
 
+/* the settings that work at once: at the start, and after a change in the
+ * settings menu (the game waits while it is open) */
+static void settings_apply(Machine *m) {
+    m->music_volume = SC.music_volume;
+    S.jr_auto = SC.journal_auto;
+    S.new_music = SC.new_music;
+    S.ii_enabled = SC.item_info;
+    S.lore_spells = SC.spell_info;
+    machine_panel_parchment = SC.panels_parchment;
+    S.lore_monsters = SC.monster_info;
+    S.hi_enabled = SC.hero_info;
+    S.cv_info = SC.council_info;
+    S.hx_on = SC.terrain_info;
+    S.hx_top = SC.terrain_top;
+    S.hx_clock = SC.time_info;
+    S.move_speed = SC.move_speed;
+    S.map_speed = SC.map_speed;
+    S.pathfinding = SC.pathfinding;
+    S.keep_facing = SC.keep_facing;
+    machine_keys_modern(m, SC.keyboard_modern);
+    S.fireball_target = SC.fireball_target;
+    S.spell_aim = SC.spell_aim;
+    S.sfx_volume = SC.effects_volume;
+    S.am_volume = SC.amiga_volume;
+}
+static void menu_changed(Machine *m, const char *section, const char *key) {
+    (void)key;
+    if (!strcmp(section, "game")) settings_apply(m);
+}
+/* beside Music: whether its files are there, and what auto plays */
+static const char *menu_note(const char *section, const char *key, const char *value) {
+    if (strcmp(section, "game") || strcmp(key, "music")) return NULL;
+    int autom = !strcmp(value, "auto"), cm = !strcmp(value, "cm32l");
+    if (!strcmp(value, "ng") || (autom && MU.amiga_mus[0])) return autom ? "plays NG" : MU.amiga_mus[0] ? "files found" : "files not found";
+    if (!autom && !cm && strcmp(value, "mt32")) return NULL;
+    if (!device_emulated()) return "MIDI port";
+    static RomSet set;
+    const char *dir = host_config() && host_config()->gamedir[0] ? host_config()->gamedir : ".";
+    int there = find_roms(dir, autom || cm ? "cm32l" : "mt32", &set);
+    if (autom) return !there ? "plays AdLib" : set.cm32l ? "plays CM-32L" : "plays MT-32";
+    return there && set.cm32l == cm ? "ROMs found" : "ROMs not found";
+}
+
 static void start(Machine *m, const Config *c) {
     resolve_music(m->gamedir);
     char smsg[1600] = "", sshort[200] = "", theme_dir[1400] = "";
@@ -429,27 +476,7 @@ static void start(Machine *m, const Config *c) {
         machine_logf(m, 0, "MIDI ports: %s\n", ports[0] ? ports : "(none)");
         machine_logf(m, 0, "%s\n", smsg);
     }
-    m->music_volume = SC.music_volume;
-    S.jr_auto = SC.journal_auto;
-    S.new_music = SC.new_music;
-    S.ii_enabled = SC.item_info;
-    S.lore_spells = SC.spell_info;
-    machine_panel_parchment = SC.panels_parchment;
-    S.lore_monsters = SC.monster_info;
-    S.hi_enabled = SC.hero_info;
-    S.cv_info = SC.council_info;
-    S.hx_on = SC.terrain_info;
-    S.hx_top = SC.terrain_top;
-    S.hx_clock = SC.time_info;
-    S.move_speed = SC.move_speed;
-    S.map_speed = SC.map_speed;
-    S.pathfinding = SC.pathfinding;
-    S.keep_facing = SC.keep_facing;
-    S.kbd_modern = SC.keyboard_modern;
-    S.fireball_target = SC.fireball_target;
-    S.spell_aim = SC.spell_aim;
-    S.sfx_volume = SC.effects_volume;
-    S.am_volume = SC.amiga_volume;
+    settings_apply(m);
     S.am_last_phase = S.am_last_map = -1;
     machine_sfx_set_map(m, SC.mt32_effect_keys);
     if (MU.music == MUSIC_AMIGA) {
@@ -675,6 +702,13 @@ const GameInfo GAME = {
     .mouse_screen = 1,
     .io_read_us = 1.0, .io_write_us = 0.5,
     .scan_display = 1,
+    .menu = ss_menu,
+    .menu_theme = "amber",
+    .menu_opacity = 90,
+    .menu_custom = ss_menu_custom,
+    .menu_actions = ss_menu_actions,
+    .menu_changed = menu_changed,
+    .menu_note = menu_note,
     .defaults = defaults,
     .start = start,
     .ini_write = ini_write,

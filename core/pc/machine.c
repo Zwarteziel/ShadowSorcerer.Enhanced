@@ -87,7 +87,7 @@ static void mouse_event(Machine *m, uint16_t cond) {
 /* ------------------------------------------------------------------ PIT */
 static double pit_period_us(Machine *m, int ch) {
     uint32_t r = m->pit_reload[ch] ? m->pit_reload[ch] : 65536;
-    return r * 1e6 / PIT_HZ;
+    return r * 1e6 / PIT_HZ / (ch == 0 && m->tick_scale > 0 ? m->tick_scale : 1.0);
 }
 
 static uint16_t pit_count(Machine *m, int ch) {
@@ -1038,6 +1038,7 @@ void machine_joystick(Machine *m, float x, float y, float x2, float y2, int butt
 }
 
 /* ------------------------------------------------------------------ render */
+#include "text_fonts.inc"
 static const uint8_t font8x8[256][8] = {
 #include "font8x8.inc"
 };
@@ -1065,7 +1066,7 @@ static int render_lines(Machine *m, uint32_t *rgba, int *w, int *h, int y0, int 
                     rgba[y * 320 + x] = m->palette_rgba[m->vram[(x & 3) * 65536 + off] & m->dac_mask];
                 }
         }
-        if (y0 == 0 && y1 >= *h && m->post_fx && GAME.post_render && machine_in_3d(m)) GAME.post_render(m, rgba, *w, *h);
+        if (y0 == 0 && y1 >= *h && (m->post_fx || GAME.post_always) && GAME.post_render && machine_in_3d(m)) GAME.post_render(m, rgba, *w, *h);
         return 1;
     }
     if (m->vmode == 0x04 || m->vmode == 0x05) {
@@ -1110,26 +1111,29 @@ static int render_lines(Machine *m, uint32_t *rgba, int *w, int *h, int y0, int 
             GAME.palette(m, pal, rgba, W, H);
             for (int i = 0; i < W * H; i++) rgba[i] = pal[rgba[i] & 15];
         }
-        if (y0 == 0 && y1 >= *h && m->post_fx && GAME.post_render && machine_in_3d(m)) GAME.post_render(m, rgba, *w, *h);
+        if (y0 == 0 && y1 >= *h && (m->post_fx || GAME.post_always) && GAME.post_render && machine_in_3d(m)) GAME.post_render(m, rgba, *w, *h);
         return 1;
     }
     if (y0 > 0) return 1;   /* the monitor's bands: the text modes are drawn whole by the first call */
-    /* text mode 80x25 rendered with 8x8 font -> 640x200 */
-    *w = 640; *h = 200;
+    /* text mode, 80 x 25, with the characters of the card (code page 437) */
+    int ega_ = GAME.monitor_ega ? GAME.monitor_ega(m) : GAME.ega_monitor;
+    int lines = GAME.text_lines ? GAME.text_lines : ega_ ? 14 : 16, dots = lines == 16 ? 9 : 8;
+    const uint8_t *font = lines == 16 ? font_vga16[0] : lines == 14 ? font_ega14[0] : font_cga8[0];
+    int W = *w = 80 * dots; *h = 25 * lines;
     static const uint8_t ega[16][3] = {
         {0,0,0},{0,0,42},{0,42,0},{0,42,42},{42,0,0},{42,0,42},{42,21,0},{42,42,42},
         {21,21,21},{21,21,63},{21,63,21},{21,63,63},{63,21,21},{63,21,63},{63,63,21},{63,63,63}};
+    uint32_t pal[16];
+    for (int i = 0; i < 16; i++) pal[i] = 0xFF000000u | ((uint32_t)(ega[i][2] * 4) << 16) | ((uint32_t)(ega[i][1] * 4) << 8) | (uint32_t)(ega[i][0] * 4);
     for (int row = 0; row < 25; row++)
         for (int col = 0; col < 80; col++) {
-            uint8_t ch = m->mem[0xB8000 + (row * 80 + col) * 2];
-            uint8_t at = m->mem[0xB8000 + (row * 80 + col) * 2 + 1];
-            for (int yy = 0; yy < 8; yy++) {
-                uint8_t bits = font8x8[ch][yy];
-                for (int xx = 0; xx < 8; xx++) {
-                    int ci = (bits & (0x80 >> xx)) ? (at & 15) : (at >> 4) & 7;
-                    uint32_t col32 = 0xFF000000u | ((uint32_t)(ega[ci][2] * 4) << 16) | ((uint32_t)(ega[ci][1] * 4) << 8) | (uint32_t)(ega[ci][0] * 4);
-                    rgba[(row * 8 + yy) * 640 + col * 8 + xx] = col32;
-                }
+            const uint8_t *cell = m->mem + 0xB8000 + (row * 80 + col) * 2, *shape = font + cell[0] * lines;
+            uint32_t ink = pal[cell[1] & 15], paper = pal[(cell[1] >> 4) & 7];
+            for (int yy = 0; yy < lines; yy++) {
+                uint32_t *to = rgba + (row * lines + yy) * W + col * dots;
+                for (int xx = 0; xx < 8; xx++) to[xx] = shape[yy] & (0x80 >> xx) ? ink : paper;
+                /* the ninth column of a VGA card: empty, but line drawing goes on */
+                if (dots == 9) to[8] = (cell[0] & 0xE0) == 0xC0 ? to[7] : paper;
             }
         }
     return 1;
@@ -1282,10 +1286,11 @@ void machine_run(Machine *m, double us) {
     if (m->run_target_us < m->time_us - 50000.0) m->run_target_us = m->time_us - 50000.0;
     m->run_target_us += us;
     double end = m->run_target_us;
+    if (m->show_n) { int k = (int)(us / m->show_step_us + 0.5); m->show_slot += (uint64_t)(k < 1 ? 1 : k); }
     CPU *c = &m->cpu;
     int in3d = m->pace_fps > 0 && machine_in_3d(m);
     m->ips_run = m->phase_ips > 0 ? m->phase_ips : m->ips * (in3d ? m->pace_boost : 1.0);
-    if (!in3d) m->pace_stall = 0;
+    if (!in3d) m->pace_stall = m->show_wait = 0;
     while (m->time_us < end && !m->exited) {
         service_startup_keys(m);
         service_events(m);
@@ -1340,6 +1345,7 @@ void machine_run(Machine *m, double us) {
 uint64_t machine_frames(Machine *m) { return GAME.frame_by_retrace ? m->retrace_count : m->cpu.watch_hits; }
 
 static void pace_hold(Machine *m, CPU *c);
+static void show_hold(Machine *m, CPU *c);
 
 /* an indirect call (FF /2 near, FF /3 far) that ends just before a */
 static int call_ind(const uint8_t *mem, uint32_t a, int reg) {
@@ -1376,17 +1382,81 @@ static void on_present(void *host, CPU *c) {
     else if (near >= 4 && call_ind(m->mem, near, 2)) c->ret_lin = near;               /* call near [mem] */
     else { if (pace) pace_hold(m, c); return; } /* unknown caller: hold here */
     c->ret_sp = 0xFFFF;
+    if (pace && m->show_n) show_hold(m, c);
 }
 
 static void on_present_done(void *host, CPU *c) {
     Machine *m = host;
     if (m->hires && GAME.view->present_done) GAME.view->present_done(m->hires, m, c);
+    if (m->show_n) {
+        uint64_t g = m->show_slot - m->show_last;
+        if (m->show_last) m->show_gaps[g < 7 ? g : 7]++;
+        m->show_last = m->show_slot;
+    }
     if (m->pace_fps > 0 && machine_in_3d(m)) pace_hold(m, c);
+}
+
+/* time the copy of a frame to the screen may take before the next begins */
+#define SHOW_GUARD_US 1000.0
+
+/* the frame is ready: hold the game before it copies it to the screen until
+ * the refresh at which it is due (machine_set_show_lock) */
+static void show_hold(Machine *m, CPU *c) {
+    uint64_t slot = m->show_slot, due = m->show_last + (uint64_t)m->show_n;
+    if (m->show_ready) { uint64_t g = slot - m->show_ready; m->ready_gaps[g < 7 ? g : 7]++; }
+    m->show_ready = slot;
+    uint64_t first = slot + (uint64_t)m->show_ahead;   /* the first refresh it can be at */
+    if (!m->show_last || due < first) due = first;     /* late: the later frames follow it */
+    int early = (int)(due - first);
+    if (due == slot) { m->show_early = m->show_count = 0; return; }
+    if (!m->show_count || early < m->show_early) m->show_early = early;
+    if (++m->show_count >= 5 * (int)(m->pace_fps + 0.5)) {   /* always early for five seconds: one refresh back */
+        if (m->show_early >= 1) due--;
+        m->show_count = 0;
+        if (slot >= due) return;
+    }
+    /* the start of that refresh, but in time for the next frame */
+    double now = now_us(m), at = m->run_target_us + (double)(due - slot - 1) * m->show_step_us + 1.0;
+    if (at > m->pace_next_us - SHOW_GUARD_US) at = m->pace_next_us - SHOW_GUARD_US;
+    if (at <= now) return;
+    m->show_t0 = now; m->show_wait = 1;
+    m->pace_until = at;
+    m->pace_stall = 1; m->pace_lin = 0;
+    c->stop = 1;
 }
 
 static void pace_hold(Machine *m, CPU *c) {
     double now = now_us(m), iv = 1e6 / m->pace_fps;
-    if (m->pace_next_us < now - iv) { m->pace_next_us = now; m->pace_late++; } /* too far behind: no catching up */
+    if (m->pace_free_us > 0 && now > m->pace_free_us && now - m->pace_free_us < 1e6)
+        m->pace_work[m->pace_nwork++ & 63] = now - m->pace_free_us - m->show_held;
+    m->show_held = 0;
+    m->pace_free_us = now < m->pace_next_us ? m->pace_next_us : now;
+    if (m->pace_ticks > 0) {
+        /* frames locked to the timer: each frame exactly pace_ticks timer
+         * ticks after the last, released halfway between two ticks, so the
+         * game counts the same number of ticks for every frame */
+        double p = pit_period_us(m, 0);
+        iv = m->pace_ticks * p;
+        if (m->pace_next_us < now - iv || m->pace_next_us > now + 2 * iv) {
+            double t = m->next_irq0_us - 0.5 * p;
+            while (t < now) t += p;
+            if (m->show_n) {
+                /* begin the frames shortly after a refresh, so that a frame can
+                 * use nearly all its time and still be shown at the last one */
+                double best = 1e9, bt = t;
+                for (int k = 0; k < m->pace_ticks; k++) {
+                    double ph = fmod(t + k * p - m->run_target_us, m->show_step_us);
+                    if (ph < 0) ph += m->show_step_us;
+                    if (ph < SHOW_GUARD_US + 200.0) ph += m->show_step_us;
+                    if (ph < best - 1.0) { best = ph; bt = t + k * p; }
+                }
+                t = bt;
+            }
+            if (m->pace_next_us > 0) m->pace_late++;
+            m->pace_next_us = t;
+        }
+    }
+    else if (m->pace_next_us < now - iv) { m->pace_next_us = now; m->pace_late++; } /* too far behind: no catching up */
     if (now < m->pace_next_us) {   /* early: hold the game after this instruction */
         m->pace_until = m->pace_next_us;
         m->pace_stall = 1; m->pace_lin = 0;
@@ -1401,7 +1471,11 @@ static void pace_hold(Machine *m, CPU *c) {
 static void pace_wait(Machine *m, double end) {
     CPU *c = &m->cpu;
     if (!m->pace_lin) { m->pace_lin = ((uint32_t)c->s[CS] << 4) + c->ip; m->pace_sp = CPU_W(c, SP); m->pace_waits++; }
-    if (m->time_us >= m->pace_until) { m->pace_stall = 0; return; }
+    if (m->time_us >= m->pace_until) {
+        m->pace_stall = 0;
+        if (m->show_wait) { m->show_wait = 0; m->show_held = m->time_us - m->show_t0; }
+        return;
+    }
     if ((m->pic_irr & (uint8_t)~m->pic_imr) && (c->fl & F_IF)) {
         deliver_irq(m);
         m->slice_t0 = m->time_us; m->slice_ic0 = c->icount; m->in_slice = 1;
@@ -1434,6 +1508,42 @@ void machine_set_frame_rate(Machine *m, double fps) {
     m->pace_fps = fps;
     m->pace_stall = 0;
     m->pace_next_us = 0;
+    m->pace_free_us = 0;
+}
+
+void machine_set_tick_lock(Machine *m, double scale, int ticks) {
+    if (scale != m->tick_scale || ticks != m->pace_ticks) m->pace_next_us = 0;
+    m->tick_scale = scale;
+    m->pace_ticks = ticks;
+}
+
+void machine_set_show_lock(Machine *m, double step_us, int refreshes, int ahead) {
+    m->show_ahead = ahead;
+    if (refreshes == m->show_n && fabs(step_us - m->show_step_us) < 1.0) return;
+    m->show_step_us = step_us;
+    m->show_n = step_us > 0 ? refreshes : 0;
+    m->show_last = m->show_ready = 0; m->show_early = m->show_count = 0;
+    m->pace_next_us = 0;
+}
+
+double machine_timer_hz(Machine *m) {
+    uint32_t r = m->pit_reload[0] ? m->pit_reload[0] : 65536;
+    return PIT_HZ / r;
+}
+
+void machine_set_speed(Machine *m, double ips) {
+    if (ips <= 0 || ips == m->ips) return;
+    for (int i = 0; i < 64; i++) m->pace_work[i] *= m->ips / ips;
+    m->ips = ips;
+}
+
+double machine_pace_work(Machine *m) {
+    int n = m->pace_nwork < 64 ? m->pace_nwork : 64;
+    if (n < 16) return 0;
+    double w[64];
+    memcpy(w, m->pace_work, sizeof w);
+    for (int i = 1; i < n; i++) { double v = w[i]; int j = i; while (j > 0 && w[j - 1] > v) { w[j] = w[j - 1]; j--; } w[j] = v; }
+    return w[(n * 95) / 100 < n ? (n * 95) / 100 : n - 1];
 }
 
 
@@ -1634,6 +1744,7 @@ static void spk_key_off(Machine *m) {
 static void spk_to_opl(Machine *m, int pit) {
     if (m->spk_mode != 1 || m->audio_rate <= 0) return;
     if (GAME.speaker_to_opl) { GAME.speaker_to_opl(m, pit); return; }
+    if (GAME.speaker_voice && GAME.speaker_voice(m, pit)) { spk_key_off(m); m->spk_noise = 0; return; }
     if (!m->spk_opl_ready) {
         static const uint8_t regs[][2] = {
             {0x32, 0x21}, {0x72, 0xF0}, {0x92, 0x0F}, {0xF2, 0x00}, /* operator 1: sustain, mult 1 */
@@ -1684,6 +1795,7 @@ static void spk_to_opl(Machine *m, int pit) {
 void machine_set_speaker_mode(Machine *m, int mode) {
     opl_sync(m);
     if (m->spk_opl_on) { OPL3_WriteReg(&m->opl, 0xB8, 0); m->spk_opl_on = 0; }
+    if (GAME.speaker_voice) GAME.speaker_voice(m, -1);
     m->spk_mode = mode;
     m->spk_noise = 0;
     spk_to_opl(m, 0);
@@ -1693,6 +1805,7 @@ void machine_set_audio_rate(Machine *m, int rate) {
     m->audio_rate = rate;
     m->spk_opl_ready = 0;
     OPL3_Reset(&m->opl, (uint32_t)rate);
+    if (GAME.speaker_voice) GAME.speaker_voice(m, -1);
     m->audio_gen_pos = m->time_us * rate / 1e6;
 }
 

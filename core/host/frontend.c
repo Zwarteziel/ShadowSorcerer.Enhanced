@@ -17,6 +17,8 @@
 #include "config.h"
 #include "game.h"
 #include "host.h"
+#include "menu.h"
+#include "midi.h"
 #include "version.h"   /* APP_VERSION, from the game repository */
 
 #define APP_NAME GAME.name
@@ -78,6 +80,8 @@ static void config_defaults(Config *cfg) {
     cfg->frame_rate = GAME.default_fps;
     cfg->frame_pacing = 1;
     cfg->sky_bands = 1;
+    cfg->ground_dots_sea = 1;
+    cfg->ground_dots_spacing = GAME.dots_spacing;
     cfg->pointer_speed = 1.0f;
     if (GAME.defaults) GAME.defaults(cfg);
 }
@@ -109,9 +113,7 @@ static const char *shader_to_str(int sh) {
 /* Writes the complete ini file, with an explanation for every setting and the
  * values in cfg. Used for a new ini file, and to bring the ini file of an
  * older version up to date (new settings, current comments). */
-static void config_write(const char *path, const Config *c) {
-    FILE *f = fopen(path, "w");
-    if (!f) return;
+static void config_text(FILE *f, const Config *c) {
     fprintf(f,
         "; %s v" APP_VERSION " settings\n"
         "; Lines starting with ; are comments.\n\n"
@@ -131,7 +133,20 @@ static void config_write(const char *path, const Config *c) {
     else
         fprintf(f, "; Higher gives a smoother 3D view.\n");
     fprintf(f, "mips=%g\n", c->mips);
-    if (GAME.default_fps > 0 && GAME.fps_help)
+    if (GAME.default_fps > 0 && GAME.fps_help && GAME.fps_by_clock)
+        fprintf(f, "%sframe_rate=%g\n"
+                   "; Fit the frame rate to the monitor, so that every frame stays on the\n"
+                   "; screen equally long and the picture moves evenly: the nearest rate that\n"
+                   "; divides the refresh rate and fits the game's own timer, which then runs\n"
+                   "; up to 2%% faster or slower so that every frame lasts the same number of\n"
+                   "; its ticks (60 on 60 and 120 Hz, 48 on 144 Hz). When the game cannot draw\n"
+                   "; that many (a busy sky), a lower rate until it can again.\n"
+                   "; on = as above. off = keep to frame_rate where it does not fit the\n"
+                   "; monitor: 60 on 144 Hz, every frame the same number of ticks, but on the\n"
+                   "; screen for 2 and 3 refreshes by turns; no difference on 60 and 120 Hz.\n"
+                   "; Ctrl+R switches it\n"
+                   "frame_pacing=%s\n", GAME.fps_help, c->frame_rate, c->frame_pacing ? "on" : "off");
+    else if (GAME.default_fps > 0 && GAME.fps_help)
         fprintf(f, "%sframe_rate=%g\n"
                    "; Fit the frame rate to the monitor, so that every frame stays on the\n"
                    "; screen equally long and the picture moves evenly: the nearest rate that\n"
@@ -242,13 +257,19 @@ static void config_write(const char *path, const Config *c) {
         "; they are always in the title bar\n"
         "show_fps=%d\n",
         c->fullscreen, c->width, c->height, shader_to_str(c->shader),
-        GAME.monitor_ega ? "shown with: a VGA monitor once it uses VGA colours" : GAME.ega_monitor ? "mostly played (ega)" : "mostly played (vga)",
+        GAME.monitor_auto ? GAME.monitor_auto : GAME.monitor_ega ? "shown with: a VGA monitor once it uses VGA colours" : GAME.ega_monitor ? "mostly played (ega)" : "mostly played (vga)",
         c->monitor < 0 ? "auto" : (c->monitor ? "ega" : "vga"), wp,
         c->renderer_sdl ? "sdl" : "opengl",
         c->scale_mode == 0 ? "nearest" : (c->scale_mode == 1 ? "linear" : "sharp"),
         c->aspect, c->integer_only, ms, c->show_fps);
     if (GAME.view) fprintf(f, "%shires=%d\n", GAME.view_help ? GAME.view_help : "", c->hires);
     if (GAME.post_render) fprintf(f, "%ssky_bands=%d\n", GAME.post_help ? GAME.post_help : "", c->sky_bands);
+    if (GAME.dots_help) {
+        fprintf(f, "%sground_dots=%d\n", GAME.dots_help, c->ground_dots);
+        fprintf(f, "; Ground dots in a neat grid (0, default) or scattered at random around it (1)\nground_dots_randomize=%d\n", c->ground_dots_randomize);
+        if (GAME.dots_spacing) fprintf(f, "; The distance between the ground dots in feet, 80 to 2000 (default %d): higher =\n; fewer dots, further apart\nground_dots_spacing=%d\n", GAME.dots_spacing, c->ground_dots_spacing);
+        fprintf(f, "; Ground dots on the sea and other water too (1, default), or only on land (0)\nground_dots_sea=%d\n", c->ground_dots_sea);
+    }
     fprintf(f, "\n");
     if (GAME.pad_style == PAD_ACTION) {
         /* games played on the keyboard: buttons are keys, the triggers too */
@@ -281,7 +302,6 @@ static void config_write(const char *path, const Config *c) {
             if (!SDL_strcasecmp(main_v, "layer")) continue;
             fprintf(f, "%s=%s\n", b == PB_LT ? "lt" : b == PB_RT ? "rt" : pad_names[b], c->pad_layer[b][0] ? c->pad_layer[b] : "none");
         }
-        fclose(f);
         return;
     }
     fprintf(f,
@@ -351,11 +371,86 @@ static void config_write(const char *path, const Config *c) {
         "deadzone=%g\n"
         "; Hat switch looks around in flight (the game's view keys): 0 or 1\n"
         "hat_views=%d\n"
-        "; Buttons, numbered from 1. Same values as for the gamepad buttons. In menus\n"
+        "; Buttons, numbered from 1 to 32. Same values as for the gamepad buttons. In menus\n"
         "; button 1 and 2 click the mouse, as A and B on a gamepad.\n",
         c->stk_device, c->stk_ax_x, c->stk_ax_y, c->stk_ax_thr, c->stk_thr_invert, c->stk_ax_rud, c->stk_deadzone, c->stk_hat_views);
     for (int i = 0; i < STK_BUTTONS; i++) if (i < 6 || c->stk[i][0]) fprintf(f, "button%d=%s\n", i + 1, c->stk[i]);
+}
+static void config_write(const char *path, const Config *c) {
+    FILE *f = fopen(path, "w");
+    if (!f) return;
+    config_text(f, c);
+    menu_ini_write(f);
     fclose(f);
+}
+
+/* one line of the ini file: also how the settings menu passes on a new value */
+static void config_set(Config *cfg, const char *section, const char *k, const char *v) {
+    if (!strcmp(section, "menu")) { menu_ini_read(k, v); return; }
+    /* a section of an older ini file of the game ([sound], [controls]):
+     * its keys as those of [game] */
+    int other = strcmp(section, "display") && strcmp(section, "gamepad") && strcmp(section, "gamepad_layer") && strcmp(section, "joystick");
+    if (other) {
+        if (!strcmp(k, "gamedir")) snprintf(cfg->gamedir, sizeof cfg->gamedir, "%s", v);
+        else if (!strcmp(k, "frame_pacing")) cfg->frame_pacing = !strcmp(v, "on") || !strcmp(v, "1");
+        else if (!strcmp(k, "frame_rate")) { cfg->frame_rate = atof(v); if (cfg->frame_rate < 0) cfg->frame_rate = 0; if (cfg->frame_rate > 200) cfg->frame_rate = 200; }
+        else if (!strcmp(k, "mips")) { cfg->mips = atof(v); if (cfg->mips < 0.5) cfg->mips = 0.5; if (cfg->mips > 400) cfg->mips = 400; }
+        else if (GAME.ini_read && GAME.ini_read(cfg, k, v)) { /* game-specific */ }
+        else if (!strcmp(k, "joystick")) cfg->joystick = !strcmp(v, "on") || !strcmp(v, "1") ? 1 : (!strcmp(v, "off") || !strcmp(v, "0") ? 0 : -1);
+        else if (!strcmp(k, "sound")) cfg->sound = !SDL_strcasecmp(v, "sb") || !SDL_strcasecmp(v, "soundblaster") ? 2 : !SDL_strcasecmp(v, "adlib") ? 1 : !SDL_strcasecmp(v, "speaker") || !SDL_strcasecmp(v, "pc") || !SDL_strcasecmp(v, "pcspeaker") ? 3 : !SDL_strcasecmp(v, "off") ? 0 : !SDL_strcasecmp(v, "on") ? 1 : atoi(v);
+        else if (!strcmp(k, "volume")) cfg->volume = atoi(v);
+        else if (!strcmp(k, "speaker")) cfg->speaker = !SDL_strcasecmp(v, "tandy") ? 2 : (!SDL_strcasecmp(v, "adlib") || !SDL_strcasecmp(v, "fm") ? 1 : 0);
+        else if (!strcmp(k, "args")) snprintf(cfg->args, sizeof cfg->args, "%s", v);
+        else if (!strcmp(k, "diagnostic_keys")) cfg->diag_keys = atoi(v) != 0;
+        else if (!strcmp(k, "keyboard_flight")) cfg->kb_flight = !SDL_strcasecmp(v, "classic") || !strcmp(v, "0") ? 0 : 1;
+        else if (!strcmp(k, "keyboard_stick_ramp")) { cfg->kb_ramp = (float)atof(v); if (cfg->kb_ramp < 0.05f) cfg->kb_ramp = 0.05f; if (cfg->kb_ramp > 3) cfg->kb_ramp = 3; }
+        else if (!strcmp(k, "keyboard_stick_return")) { cfg->kb_return = (float)atof(v); if (cfg->kb_return < 0.02f) cfg->kb_return = 0.02f; if (cfg->kb_return > 3) cfg->kb_return = 3; }
+        else if (!strcmp(k, "key_repeat_rate")) { cfg->key_rate = atof(v); if (cfg->key_rate < 2) cfg->key_rate = 2; if (cfg->key_rate > 30) cfg->key_rate = 30; }
+        else if (!strcmp(k, "key_repeat_delay")) { cfg->key_delay = atof(v); if (cfg->key_delay < 250) cfg->key_delay = 250; if (cfg->key_delay > 1000) cfg->key_delay = 1000; }
+    } else if (!strcmp(section, "display")) {
+        if (!strcmp(k, "fullscreen")) cfg->fullscreen = atoi(v);
+        else if (!strcmp(k, "width")) cfg->width = atoi(v);
+        else if (!strcmp(k, "height")) cfg->height = atoi(v);
+        else if (!strcmp(k, "scale")) cfg->scale_mode = !strcmp(v, "nearest") ? 0 : (!strcmp(v, "linear") ? 1 : 2);
+        else if (!strcmp(k, "aspect")) cfg->aspect = atoi(v);
+        else if (!strcmp(k, "integer")) cfg->integer_only = atoi(v);
+        else if (!strcmp(k, "mouse_speed")) cfg->mouse_speed = (float)atof(v);
+        else if (!strcmp(k, "show_fps")) cfg->show_fps = atoi(v);
+        else if (!strcmp(k, "sky_bands")) cfg->sky_bands = atoi(v);
+        else if (!strcmp(k, "ground_dots")) cfg->ground_dots = atoi(v);
+        else if (!strcmp(k, "ground_dots_randomize")) cfg->ground_dots_randomize = atoi(v);
+        else if (!strcmp(k, "ground_dots_spacing") && GAME.dots_spacing) { int n = atoi(v); cfg->ground_dots_spacing = n <= 0 ? GAME.dots_spacing : n < 80 ? 80 : n > 2000 ? 2000 : n; }
+        else if (!strcmp(k, "ground_dots_sea")) cfg->ground_dots_sea = atoi(v);
+        else if (!strcmp(k, "shader")) cfg->shader = shader_from_str(v);
+        else if (!strcmp(k, "monitor")) cfg->monitor = !SDL_strcasecmp(v, "ega") ? 1 : (!SDL_strcasecmp(v, "vga") ? 0 : -1);
+        else if (!strcmp(k, "renderer")) cfg->renderer_sdl = !SDL_strcasecmp(v, "sdl");
+        else if (!strcmp(k, "hires")) { int n = atoi(v); cfg->hires = n <= 0 ? 0 : (n == 1 ? 4 : (n > 4 ? 4 : n)); }
+        else if (!strcmp(k, "white_point")) { cfg->white_point = SDL_strcasecmp(v, "auto") ? atoi(v) : 0; if (cfg->white_point < 0) cfg->white_point = 0; if (cfg->white_point > 20000) cfg->white_point = 20000; }
+        else if (GAME.ini_read) GAME.ini_read(cfg, k, v);
+    } else if (!strcmp(section, "gamepad_layer")) {
+        if (!strcmp(k, "lt")) snprintf(cfg->pad_layer[PB_LT], sizeof cfg->pad_layer[PB_LT], "%s", v);
+        else if (!strcmp(k, "rt")) snprintf(cfg->pad_layer[PB_RT], sizeof cfg->pad_layer[PB_RT], "%s", v);
+        else for (int i = 0; pad_names[i]; i++) if (!strcmp(k, pad_names[i])) snprintf(cfg->pad_layer[i], sizeof cfg->pad_layer[i], "%s", v);
+    } else if (!strcmp(section, "gamepad")) {
+        if (!strcmp(k, "lt")) snprintf(cfg->pad_lt, sizeof cfg->pad_lt, "%s", v);
+        else if (!strcmp(k, "rt")) snprintf(cfg->pad_rt, sizeof cfg->pad_rt, "%s", v);
+        else if (!strcmp(k, "deadzone")) cfg->deadzone = (float)atof(v);
+        else if (!strcmp(k, "stick_curve")) cfg->stick_curve = (float)atof(v);
+        else if (!strcmp(k, "stick_range")) cfg->stick_range = (float)atof(v);
+        else if (!strcmp(k, "rightstick_views")) cfg->rstick_views = atoi(v);
+        else if (!strcmp(k, "pointer_speed")) { cfg->pointer_speed = (float)atof(v); if (cfg->pointer_speed < 0.1f) cfg->pointer_speed = 0.1f; if (cfg->pointer_speed > 5) cfg->pointer_speed = 5; }
+        else for (int i = 0; pad_names[i]; i++) if (!strcmp(k, pad_names[i])) snprintf(cfg->pad[i], sizeof cfg->pad[i], "%s", v);
+    } else if (!strcmp(section, "joystick")) {
+        if (!strcmp(k, "device")) snprintf(cfg->stk_device, sizeof cfg->stk_device, "%s", v);
+        else if (!strcmp(k, "axis_x")) cfg->stk_ax_x = atoi(v);
+        else if (!strcmp(k, "axis_y")) cfg->stk_ax_y = atoi(v);
+        else if (!strcmp(k, "axis_throttle")) cfg->stk_ax_thr = *v ? atoi(v) : -1;
+        else if (!strcmp(k, "axis_rudder")) cfg->stk_ax_rud = *v ? atoi(v) : -1;
+        else if (!strcmp(k, "throttle_invert")) cfg->stk_thr_invert = atoi(v);
+        else if (!strcmp(k, "deadzone")) cfg->stk_deadzone = (float)atof(v);
+        else if (!strcmp(k, "hat_views")) cfg->stk_hat_views = atoi(v);
+        else if (!strncmp(k, "button", 6)) { int b = atoi(k + 6); if (b >= 1 && b <= STK_BUTTONS) snprintf(cfg->stk[b - 1], sizeof cfg->stk[b - 1], "%s", v); }
+    }
 }
 
 static void config_load(Config *cfg, const char *path) {
@@ -371,66 +466,7 @@ static void config_load(Config *cfg, const char *path) {
         *eq = 0;
         char *k = trim(s), *v = trim(eq + 1);
         for (char *p = k; *p; p++) *p = (char)tolower((unsigned char)*p);
-        /* a section of an older ini file of the game ([sound], [controls]):
-         * its keys as those of [game] */
-        int other = strcmp(section, "display") && strcmp(section, "gamepad") && strcmp(section, "gamepad_layer") && strcmp(section, "joystick");
-        if (other) {
-            if (!strcmp(k, "gamedir")) snprintf(cfg->gamedir, sizeof cfg->gamedir, "%s", v);
-            else if (!strcmp(k, "frame_pacing")) cfg->frame_pacing = !strcmp(v, "on") || !strcmp(v, "1");
-            else if (!strcmp(k, "frame_rate")) { cfg->frame_rate = atof(v); if (cfg->frame_rate < 0) cfg->frame_rate = 0; if (cfg->frame_rate > 200) cfg->frame_rate = 200; }
-            else if (!strcmp(k, "mips")) { cfg->mips = atof(v); if (cfg->mips < 0.5) cfg->mips = 0.5; if (cfg->mips > 400) cfg->mips = 400; }
-            else if (GAME.ini_read && GAME.ini_read(cfg, k, v)) { /* game-specific */ }
-            else if (!strcmp(k, "joystick")) cfg->joystick = !strcmp(v, "on") || !strcmp(v, "1") ? 1 : (!strcmp(v, "off") || !strcmp(v, "0") ? 0 : -1);
-            else if (!strcmp(k, "sound")) cfg->sound = !SDL_strcasecmp(v, "sb") || !SDL_strcasecmp(v, "soundblaster") ? 2 : !SDL_strcasecmp(v, "adlib") ? 1 : !SDL_strcasecmp(v, "speaker") || !SDL_strcasecmp(v, "pc") || !SDL_strcasecmp(v, "pcspeaker") ? 3 : !SDL_strcasecmp(v, "off") ? 0 : !SDL_strcasecmp(v, "on") ? 1 : atoi(v);
-            else if (!strcmp(k, "volume")) cfg->volume = atoi(v);
-            else if (!strcmp(k, "speaker")) cfg->speaker = !SDL_strcasecmp(v, "tandy") ? 2 : (!SDL_strcasecmp(v, "adlib") || !SDL_strcasecmp(v, "fm") ? 1 : 0);
-            else if (!strcmp(k, "args")) snprintf(cfg->args, sizeof cfg->args, "%s", v);
-            else if (!strcmp(k, "diagnostic_keys")) cfg->diag_keys = atoi(v) != 0;
-            else if (!strcmp(k, "keyboard_flight")) cfg->kb_flight = !SDL_strcasecmp(v, "classic") || !strcmp(v, "0") ? 0 : 1;
-            else if (!strcmp(k, "keyboard_stick_ramp")) { cfg->kb_ramp = (float)atof(v); if (cfg->kb_ramp < 0.05f) cfg->kb_ramp = 0.05f; if (cfg->kb_ramp > 3) cfg->kb_ramp = 3; }
-            else if (!strcmp(k, "keyboard_stick_return")) { cfg->kb_return = (float)atof(v); if (cfg->kb_return < 0.02f) cfg->kb_return = 0.02f; if (cfg->kb_return > 3) cfg->kb_return = 3; }
-            else if (!strcmp(k, "key_repeat_rate")) { cfg->key_rate = atof(v); if (cfg->key_rate < 2) cfg->key_rate = 2; if (cfg->key_rate > 30) cfg->key_rate = 30; }
-            else if (!strcmp(k, "key_repeat_delay")) { cfg->key_delay = atof(v); if (cfg->key_delay < 250) cfg->key_delay = 250; if (cfg->key_delay > 1000) cfg->key_delay = 1000; }
-        } else if (!strcmp(section, "display")) {
-            if (!strcmp(k, "fullscreen")) cfg->fullscreen = atoi(v);
-            else if (!strcmp(k, "width")) cfg->width = atoi(v);
-            else if (!strcmp(k, "height")) cfg->height = atoi(v);
-            else if (!strcmp(k, "scale")) cfg->scale_mode = !strcmp(v, "nearest") ? 0 : (!strcmp(v, "linear") ? 1 : 2);
-            else if (!strcmp(k, "aspect")) cfg->aspect = atoi(v);
-            else if (!strcmp(k, "integer")) cfg->integer_only = atoi(v);
-            else if (!strcmp(k, "mouse_speed")) cfg->mouse_speed = (float)atof(v);
-            else if (!strcmp(k, "show_fps")) cfg->show_fps = atoi(v);
-            else if (!strcmp(k, "sky_bands")) cfg->sky_bands = atoi(v);
-            else if (!strcmp(k, "shader")) cfg->shader = shader_from_str(v);
-            else if (!strcmp(k, "monitor")) cfg->monitor = !SDL_strcasecmp(v, "ega") ? 1 : (!SDL_strcasecmp(v, "vga") ? 0 : -1);
-            else if (!strcmp(k, "renderer")) cfg->renderer_sdl = !SDL_strcasecmp(v, "sdl");
-            else if (!strcmp(k, "hires")) { int n = atoi(v); cfg->hires = n <= 0 ? 0 : (n == 1 ? 4 : (n > 4 ? 4 : n)); }
-            else if (!strcmp(k, "white_point")) { cfg->white_point = SDL_strcasecmp(v, "auto") ? atoi(v) : 0; if (cfg->white_point < 0) cfg->white_point = 0; if (cfg->white_point > 20000) cfg->white_point = 20000; }
-            else if (GAME.ini_read) GAME.ini_read(cfg, k, v);
-        } else if (!strcmp(section, "gamepad_layer")) {
-            if (!strcmp(k, "lt")) snprintf(cfg->pad_layer[PB_LT], sizeof cfg->pad_layer[PB_LT], "%s", v);
-            else if (!strcmp(k, "rt")) snprintf(cfg->pad_layer[PB_RT], sizeof cfg->pad_layer[PB_RT], "%s", v);
-            else for (int i = 0; pad_names[i]; i++) if (!strcmp(k, pad_names[i])) snprintf(cfg->pad_layer[i], sizeof cfg->pad_layer[i], "%s", v);
-        } else if (!strcmp(section, "gamepad")) {
-            if (!strcmp(k, "lt")) snprintf(cfg->pad_lt, sizeof cfg->pad_lt, "%s", v);
-            else if (!strcmp(k, "rt")) snprintf(cfg->pad_rt, sizeof cfg->pad_rt, "%s", v);
-            else if (!strcmp(k, "deadzone")) cfg->deadzone = (float)atof(v);
-            else if (!strcmp(k, "stick_curve")) cfg->stick_curve = (float)atof(v);
-            else if (!strcmp(k, "stick_range")) cfg->stick_range = (float)atof(v);
-            else if (!strcmp(k, "rightstick_views")) cfg->rstick_views = atoi(v);
-            else if (!strcmp(k, "pointer_speed")) { cfg->pointer_speed = (float)atof(v); if (cfg->pointer_speed < 0.1f) cfg->pointer_speed = 0.1f; if (cfg->pointer_speed > 5) cfg->pointer_speed = 5; }
-            else for (int i = 0; pad_names[i]; i++) if (!strcmp(k, pad_names[i])) snprintf(cfg->pad[i], sizeof cfg->pad[i], "%s", v);
-        } else if (!strcmp(section, "joystick")) {
-            if (!strcmp(k, "device")) snprintf(cfg->stk_device, sizeof cfg->stk_device, "%s", v);
-            else if (!strcmp(k, "axis_x")) cfg->stk_ax_x = atoi(v);
-            else if (!strcmp(k, "axis_y")) cfg->stk_ax_y = atoi(v);
-            else if (!strcmp(k, "axis_throttle")) cfg->stk_ax_thr = *v ? atoi(v) : -1;
-            else if (!strcmp(k, "axis_rudder")) cfg->stk_ax_rud = *v ? atoi(v) : -1;
-            else if (!strcmp(k, "throttle_invert")) cfg->stk_thr_invert = atoi(v);
-            else if (!strcmp(k, "deadzone")) cfg->stk_deadzone = (float)atof(v);
-            else if (!strcmp(k, "hat_views")) cfg->stk_hat_views = atoi(v);
-            else if (!strncmp(k, "button", 6)) { int b = atoi(k + 6); if (b >= 1 && b <= STK_BUTTONS) snprintf(cfg->stk[b - 1], sizeof cfg->stk[b - 1], "%s", v); }
-        }
+        config_set(cfg, section, k, v);
     }
     fclose(f);
 }
@@ -480,8 +516,7 @@ static int sdl_to_xt(SDL_Scancode sc) {
 
 typedef struct { int mods; int key; int release_key; int joy; int release_mods; int rudder; int layer; int mouse; } Action;
 
-static int key_by_name(const char *n) {
-    static const struct { const char *name; int code; } t[] = {
+static const struct { const char *name; int code; } key_names[] = {
         {"ESC", 0x01}, {"ENTER", 0x1C}, {"RETURN", 0x1C}, {"SPACE", 0x39}, {"TAB", 0x0F}, {"BACKSPACE", 0x0E},
         {"MINUS", 0x4A}, {"PLUS", 0x4E}, {"EQUALS", 0x0D}, {"COMMA", 0x33}, {"PERIOD", 0x34}, {"SLASH", 0x35},
         {"UP", 0x148}, {"DOWN", 0x150}, {"LEFT", 0x14B}, {"RIGHT", 0x14D},
@@ -492,15 +527,23 @@ static int key_by_name(const char *n) {
         {"KP6", 0x4D}, {"KP7", 0x47}, {"KP8", 0x48}, {"KP9", 0x49}, {"KPPLUS", 0x4E}, {"KPMINUS", 0x4A},
         {"F1", 0x3B}, {"F2", 0x3C}, {"F3", 0x3D}, {"F4", 0x3E}, {"F5", 0x3F}, {"F6", 0x40}, {"F7", 0x41},
         {"F8", 0x42}, {"F9", 0x43}, {"F10", 0x44}, {"F11", 0x57}, {"F12", 0x58}, {NULL, 0}};
-    for (int i = 0; t[i].name; i++) if (!SDL_strcasecmp(t[i].name, n)) return t[i].code;
+static const char key_row[] = "\x1b" "1234567890-=\b\tqwertyuiop[]\r\0asdfghjkl;'`\0\\zxcvbnm,./";
+static int key_by_name(const char *n) {
+    for (int i = 0; key_names[i].name; i++) if (!SDL_strcasecmp(key_names[i].name, n)) return key_names[i].code;
     if (strlen(n) == 1) {
-        static const char *row = "\x1b" "1234567890-=\b\tqwertyuiop[]\r\0asdfghjkl;'`\0\\zxcvbnm,./";
+        const char *row = key_row;
         char ch = (char)tolower((unsigned char)n[0]);
         for (int i = 0; i < 0x35; i++) if (row[i] == ch && ch) return i + 1;
     }
     return 0;
 }
 
+/* the name of a key for the ini file; "" = it has none */
+static void name_of_key(int code, char *out, size_t n) {
+    for (int i = 0; key_names[i].name; i++) if (key_names[i].code == code) { snprintf(out, n, "%s", key_names[i].name); return; }
+    char ch = code >= 1 && code <= 0x35 ? key_row[code - 1] : 0;
+    snprintf(out, n, "%c", ch > ' ' ? toupper((unsigned char)ch) : 0);
+}
 static void parse_one(const char *s, int *mods, int *key, int *joy) {
     char buf[32]; snprintf(buf, sizeof buf, "%s", s);
     char *p = buf;
@@ -576,6 +619,7 @@ typedef struct {
     Uint64 status_until;
     int captured;
     float mouse_fx, mouse_fy;
+    int pointing, recapture, point_btn; Uint64 pointer_ms; /* GameInfo.mouse_menu; when the pointer last moved */
     double fps;            /* 3D frames per second, -1 = not in 3D */
     char ini_path[1200];
     int game_joy;          /* game was started with joystick enabled */
@@ -596,11 +640,27 @@ typedef struct {
     int hires_told;        /* "not supported" message shown */
     double refresh;        /* monitor refresh rate (Hz), 0 unknown */
     int pace_n;            /* monitor frames per game frame, 0 = no pacing */
+    int pace_kmore;        /* the same in timer ticks per frame (frame_pacing=off) */
+    int pace_fits;         /* frame_rate itself fits the monitor: frame_pacing on and off are the same */
+    int pace_more;         /* of which added because the game cannot keep up (fps_by_clock) */
     double pace_rate;      /* frame rate given to the machine */
     double pace_wall, pace_emu, pace_avg;
+    double top_mips;       /* the CPU speed for now, see speed_reserve */
+    double sr_run; uint64_t sr_ic;
     Uint64 refresh_check;
     int refresh_told;      /* refresh rate for which "frame pacing off" was shown */
     char gl_error[512];
+    int menu;              /* the settings menu is open: the game is held */
+    int menu_capture;      /* the mouse was captured before */
+    int menu_save;         /* 1 = changed since the ini file was written */
+    char menu_key[SDL_SCANCODE_COUNT];   /* keys pressed in the menu: the game does not see them let go either */
+    int menu_dir; Uint64 menu_next;      /* direction held on the gamepad or stick, and when it repeats */
+    unsigned menu_stick_btn;             /* buttons of the stick held */
+    int menu_trig;                       /* triggers held: 1 left, 2 right */
+    int menu_waited; float menu_rest[16]; /* waiting for an axis: where they were */
+    SDL_FRect menu_at;     /* where the menu is in the window, in pixels */
+    SDL_Texture *menu_tex; /* SDL renderer */
+    Uint64 hello_until;    /* the line at the start about the menu; 0 = not shown yet */
 } App;
 
 /* SDL's audio thread asks for more of the game's own sound: make exactly that much */
@@ -678,7 +738,7 @@ static void update_layout(App *a) {
     int ww, wh;
     SDL_GetRenderOutputSize(a->ren, &ww, &wh);
     double src_w = 320, src_h = a->cfg.aspect ? 240 : 200;
-    if (a->tex_w == 640 && a->tex_h == 200) { src_w = 640; src_h = a->cfg.aspect ? 480 : 400; }
+    if (a->tex_h <= 400 && a->tex_w >= 640 && a->tex_w <= 720) { src_w = 640; src_h = a->cfg.aspect ? 480 : 400; }
     double s = SDL_min(ww / src_w, wh / src_h);
     if (a->cfg.integer_only && s >= 1) s = SDL_floor(s);
     a->dst.w = (float)(src_w * s); a->dst.h = (float)(src_h * s);
@@ -712,9 +772,43 @@ static void set_game_rate(App *a, double r) {
     if (GAME.frame_by_retrace) machine_set_retrace(a->m, r, 1);
     else machine_set_frame_rate(a->m, r);
 }
+/* frame_pacing=off, for a game that moves by the clock: where frame_rate does
+ * not fit the monitor (60 on 144 Hz) it is kept, and every frame still lasts
+ * the same whole number of the game's timer ticks (the timer at most 2%
+ * faster or slower). So the world moves by even steps; only the time a frame
+ * stays on the screen varies, 2 and 3 refreshes by turns. Returns 0 where
+ * frame_rate fits the monitor (then as "on") or no number of ticks fits it. */
+static int apply_rate_ticks(App *a) {
+    a->pace_fits = 0;
+    double want = a->cfg.frame_rate;
+    if (!GAME.fps_by_clock || want <= 0) return 0;
+    if (a->refresh >= 30) {
+        int n = (int)(a->refresh / want + 0.5);
+        a->pace_fits = n >= 1 && fabs(a->refresh / n / want - 1.0) <= 0.03;
+    }
+    if (a->cfg.frame_pacing || a->pace_fits || !machine_in_3d(a->m)) return 0;
+    double th = machine_timer_hz(a->m);
+    int k0 = (int)(th / want + 0.5);
+    if (th <= 30 || k0 < 1 || fabs(k0 * want / th - 1.0) > 0.02) return 0;
+    double scale = k0 * want / th, tick = 1e6 / (th * scale), w = machine_pace_work(a->m);
+    /* a tick more per frame while the game cannot draw them in time (60, 48, 40) */
+    int k = k0 + a->pace_kmore, need = w > 0 ? (int)ceil(w * 1.05 / tick) : 0, cap = (int)(th / 15);
+    if (need > k) k = need;
+    else if (k > k0 && w > 0 && w * 1.2 <= (k - 1) * tick) k--;
+    if (k > cap) k = cap;
+    if (k < k0) k = k0;
+    a->pace_kmore = k - k0;
+    /* the emulation still advances by whole refreshes (with vsync) */
+    a->pace_n = a->refresh >= 30 && a->pace_avg > 0.7 / a->refresh ? 1 : 0;
+    machine_set_tick_lock(a->m, scale, k);
+    double r = th * scale / k;
+    if (r != a->pace_rate) { a->pace_rate = r; set_game_rate(a, r); }
+    return 1;
+}
 static void apply_rate(App *a) {
     a->pace_n = 0;
-    if (a->cfg.frame_pacing && a->cfg.frame_rate > 0 && a->refresh >= 30 && a->pace_avg > 0.7 / a->refresh) {
+    if (apply_rate_ticks(a)) { machine_set_show_lock(a->m, 0, 0, 0); return; }
+    if ((a->cfg.frame_pacing || a->pace_fits) && a->cfg.frame_rate > 0 && a->refresh >= 30 && a->pace_avg > 0.7 / a->refresh) {
         /* the number of refreshes per frame that comes closest to frame_rate;
          * more than 12% off (e.g. 30 fps on a 75 Hz monitor: 25 or 37.5) would
          * change the speed of a game that runs per frame too much, so then
@@ -722,7 +816,7 @@ static void apply_rate(App *a) {
         int n = (int)(a->refresh / a->cfg.frame_rate + 0.5);
         if (n < 1) n = 1;
         double off = fabs(a->refresh / n / a->cfg.frame_rate - 1.0);
-        if (off <= 0.12) a->pace_n = n;   /* 27 on 60 Hz (30) and 30 on 100 Hz (33.3) are 11% off */
+        if (off <= 0.12 || GAME.fps_by_clock) a->pace_n = n;   /* 27 on 60 Hz (30) and 30 on 100 Hz (33.3) are 11% off */
         if (!a->pace_n && a->refresh_told != (int)a->refresh) {
             char msg[128];
             snprintf(msg, sizeof msg, "Frame pacing off: no frame rate near %g fits %.0f Hz", a->cfg.frame_rate, a->refresh);
@@ -730,13 +824,76 @@ static void apply_rate(App *a) {
             a->refresh_told = (int)a->refresh;
         }
     }
+    /* a game that moves by the clock and cannot draw its frames that fast
+     * (a busy sky at the CPU speed set) gets a lower rate that still divides
+     * the refresh rate: every frame stays on the screen equally long, and
+     * the picture moves evenly, if less often. Back up when the frames fit
+     * again with room to spare. */
+    if (GAME.fps_by_clock && a->pace_n) {
+        double w = machine_pace_work(a->m), step = 1e6 / a->refresh;
+        /* one frame in ten a little late is better than a much lower rate */
+        int cur = a->pace_n + a->pace_more, need = w > 0 ? (int)ceil(w * 0.9 / step) : 0;
+        if (need > cur) cur = need;
+        else if (cur > a->pace_n && w > 0 && w * 1.05 <= (cur - 1) * step) cur--;
+        int cap = (int)(a->refresh / 15);
+        if (cap < a->pace_n) cap = a->pace_n;
+        if (cur > cap) cur = cap;
+        if (cur < a->pace_n) cur = a->pace_n;
+        a->pace_more = cur - a->pace_n;
+        a->pace_n = cur;
+    }
+    /* Such a game counts the time in ticks of its own timer (SWOTL: 237 Hz).
+     * At 72 frames per second that is 3.3 ticks per frame: 3, 3 and 4 by
+     * turns, and the world moves by uneven steps (the fields tremble). So
+     * the rate goes to one with a whole number of ticks per frame, with the
+     * timer at most 2% faster or slower to make it fit exactly (60 frames,
+     * 4 ticks at 240 Hz; 48 on 144 Hz, 5 ticks), and the frames are locked
+     * to the ticks. No such rate within two steps: as before, unlocked. */
+    int lock = 0; double scale = 1.0;
+    if (GAME.fps_by_clock && a->pace_n && machine_in_3d(a->m)) {
+        double th = machine_timer_hz(a->m);
+        for (int n = a->pace_n; n <= a->pace_n + 2 && th > 30; n++) {
+            double fps = a->refresh / n;
+            int k = (int)(th / fps + 0.5);
+            if (k < 1) continue;
+            double sc = k * fps / th;
+            if (fabs(sc - 1.0) <= 0.02) { a->pace_n = n; lock = k; scale = sc; break; }
+        }
+    }
+    machine_set_tick_lock(a->m, scale, lock);
     double r = a->pace_n ? a->refresh / a->pace_n : a->cfg.frame_rate;
     if (r != a->pace_rate) { a->pace_rate = r; set_game_rate(a, r); }
+    /* and every frame on the screen equally long, whatever the work it took */
+    machine_set_show_lock(a->m, a->refresh > 0 ? 1e6 / a->refresh : 0, (GAME.fps_by_clock ? lock : GAME.even_frames) ? a->pace_n : 0,
+                          GAME.fps_by_clock && a->cfg.hires && a->pace_n > 1);
+}
+/* A game that moves by the clock may use a faster CPU than the ini file says
+ * when a busy sky asks for it: rather that than half the frames (on a monitor
+ * of 144 Hz the next even rate below 48 is 24). As much as this computer can
+ * emulate and still show every refresh; called once a second. */
+static void speed_reserve(App *a) {
+    double ns = 0, top = a->cfg.mips;
+    uint64_t ic = a->m->cpu.icount;
+    if (ic > a->sr_ic + 5000000) ns = a->sr_run * 1e9 / (double)(ic - a->sr_ic);
+    a->sr_run = 0; a->sr_ic = ic;
+    if (GAME.fps_by_clock && a->pace_n && a->cfg.frame_rate > 0 && ns > 0 && machine_in_3d(a->m)) {
+        double period = (a->pace_n - a->pace_more > 0 ? (int)(a->refresh / a->cfg.frame_rate + 0.5) : a->pace_n) * 1e6 / a->refresh;
+        if (period < 1e6 / a->refresh) period = 1e6 / a->refresh;
+        double w = machine_pace_work(a->m), need = w * a->m->ips / (0.85 * period), can = 900.0 / ns;
+        if (can > a->cfg.mips * 1.5) can = a->cfg.mips * 1.5;
+        if (need > can) need = can;
+        if (need > top) top = need;
+        if (top < a->top_mips * 0.97) top = a->top_mips * 0.97;   /* down again slowly */
+    }
+    if (top > a->top_mips && a->m->ips >= a->top_mips * 0.99) machine_set_speed(a->m, top);
+    a->top_mips = top;
+    if (a->m->ips > top) machine_set_speed(a->m, top);
 }
 static void check_refresh(App *a) {
     SDL_DisplayID d = SDL_GetDisplayForWindow(a->win);
     const SDL_DisplayMode *dm = d ? SDL_GetCurrentDisplayMode(d) : NULL;
     a->refresh = dm ? dm->refresh_rate : 0;
+    speed_reserve(a);
     apply_rate(a);
 }
 
@@ -784,7 +941,33 @@ void host_ini_set_file(const char *name, const char *section, const char *key, c
     ini_set(p, section, key, value);
 }
 
+/* GameInfo.mouse_menu: the pointer is free in the menus and as before outside
+ * them; it goes away when it lies still */
+static void point_at(App *a, float mx, float my) {
+    if (a->dst.w <= 0 || a->dst.h <= 0) return;
+    float d = SDL_GetWindowPixelDensity(a->win);
+    double fx = (mx * d - a->dst.x) / a->dst.w, fy = (my * d - a->dst.y) / a->dst.h;
+    int in = fx >= 0 && fx < 1 && fy >= 0 && fy < 1;
+    if (!in) { fx = fx < 0 ? 0 : fx > 0.9999 ? 0.9999 : fx; fy = fy < 0 ? 0 : fy > 0.9999 ? 0.9999 : fy; }
+    GAME.mouse_at(a->m, fx, fy, in ? a->point_btn : 0);
+}
+static void pointer_look(App *a) {
+    if (!GAME.mouse_menu) return;
+    int on = GAME.mouse_menu(a->m);
+    if (on != a->pointing) {
+        a->pointing = on;
+        a->point_btn = 0;
+        if (on) { a->recapture = a->captured; mouse_bits(a, 0, 7, 0); }
+        a->captured = !on && (a->recapture || a->cfg.fullscreen) && (SDL_GetWindowFlags(a->win) & SDL_WINDOW_INPUT_FOCUS);
+        SDL_SetWindowRelativeMouseMode(a->win, a->captured);
+    }
+    if (a->captured) return;
+    if (SDL_GetTicks() > a->pointer_ms + 3000) SDL_HideCursor(); else SDL_ShowCursor();
+}
+
 static void set_capture(App *a, int on) {
+    if (a->menu) { a->menu_capture = on; return; }   /* once the menu closes */
+    if (a->pointing) return;
     if (GAME.mouse_absolute) return;   /* the pointer in the window is the game's */
     if (on == a->captured) return;
     a->captured = on;
@@ -792,22 +975,129 @@ static void set_capture(App *a, int on) {
     if (on) set_status(a, "Mouse captured - Ctrl+F10 releases it");
 }
 
-/* a text box like SDL_RenderDebugText at 2x, for the OpenGL path */
-static void gl_text_box(App *a, int x, int y, const char *txt, uint32_t col) {
-    static uint32_t buf[(160 * 8 + 8) * 14];
-    int n = (int)strlen(txt);
-    if (n > 160) n = 160;
-    int bw = n * 8 + 8, bh = 14;
-    const uint8_t *font = machine_font8x8();
-    for (int i = 0; i < bw * bh; i++) buf[i] = 0xC8000000u; /* black, alpha 200 */
-    for (int c = 0; c < n; c++)
-        for (int yy = 0; yy < 8; yy++)
-            for (int xx = 0; xx < 8; xx++)
-                if (font[(uint8_t)txt[c] * 8 + yy] & (0x80 >> xx)) buf[(3 + yy) * bw + 4 + c * 8 + xx] = col;
-    crtgl_overlay(a->gl, buf, bw, bh, x * 2, y * 2, 2);
+/* a line of text over the picture, in the characters of the settings menu
+ * (8 x 16), as large as the window asks for. line 0, 1 ... from the top; at
+ * the left, or right = 1 at the right */
+static void text_box(App *a, int line, int right, const char *txt, uint32_t col) {
+    enum { MAXC = 160, TW = MAXC * 8 + 8, TH = 20 };
+    static uint32_t buf[TW * TH];
+    int n = (int)strlen(txt), ow, oh;
+    if (n > MAXC) n = MAXC;
+    int bw = n * 8 + 8;
+    for (int i = 0; i < bw * TH; i++) buf[i] = 0xC8000000u; /* black, alpha 200 */
+    for (int c = 0; c < n; c++) {
+        const uint8_t *g = menu_font((uint8_t)txt[c]);
+        for (int yy = 0; yy < 16; yy++) for (int xx = 0; xx < 8; xx++) if (g[yy] & (0x80 >> xx)) buf[(2 + yy) * bw + 4 + c * 8 + xx] = col;
+    }
+    if (a->gl) crtgl_output_size(a->gl, &ow, &oh); else SDL_GetRenderOutputSize(a->ren, &ow, &oh);
+    /* 16 x 32 pixels on a screen of 1440 lines, in steps of a quarter */
+    float k = SDL_floorf(oh / 720.0f * 4 + 0.5f) / 4;
+    if (k < 1) k = 1;
+    if (bw * k > ow - 16) k = SDL_max((ow - 16) / (float)bw, 0.5f);
+    int w = (int)(bw * k), h = (int)(TH * k), x = right ? ow - w - 8 : 8, y = 8 + line * (h + 4), smooth = k != SDL_floorf(k);
+    if (a->gl) { crtgl_overlay_to(a->gl, buf, bw, TH, x, y, w, h, smooth); return; }
+    static SDL_Texture *tex;
+    if (!tex) {
+        tex = SDL_CreateTexture(a->ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, TW, TH);
+        SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
+    }
+    SDL_Rect part = {0, 0, bw, TH};
+    SDL_FRect from = {0, 0, (float)bw, TH}, to = {(float)x, (float)y, (float)w, (float)h};
+    SDL_SetTextureScaleMode(tex, smooth ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
+    SDL_UpdateTexture(tex, &part, buf, bw * 4);
+    SDL_RenderTexture(a->ren, tex, &from, &to);
+}
+
+/* the messages over the picture: at the start how to open the menu, below it
+ * what there is to report, and at the right the frame rate */
+static int hello(App *a) {
+    if (a->menu || !menu_hint()) a->hello_until = 1;
+    if (!a->hello_until) a->hello_until = SDL_GetTicks() + 8000;
+    return SDL_GetTicks() < a->hello_until;
+}
+static void messages(App *a) {
+    int line = 0;
+    if (hello(a)) text_box(a, line++, 0, "Press Ctrl+M for the enhanced settings menu", 0xFF78E6FFu);
+    if (a->status[0] && SDL_GetTicks() < a->status_until) text_box(a, line, 0, a->status, 0xFF78E6FFu);
+    else if (a->status[0]) { a->status[0] = 0; update_title(a); }
+    if (a->cfg.show_fps) {
+        char txt[96];
+        if (a->fps >= 0) snprintf(txt, sizeof txt, "speed %.0f%%  fps %.0f  CPU %.3g MIPS", a->tempo * 100, a->fps, a->m->ips);
+        else snprintf(txt, sizeof txt, "speed %.0f%%  fps -  CPU %.3g MIPS", a->tempo * 100, a->m->ips);
+        text_box(a, 0, 1, txt, 0xFFA0FFA0u);
+    }
+}
+
+#ifdef CORE_DIAG_TIMING
+/* a diagnostic build: where the time of each refresh goes, summed up in
+ * timing-summary.log every ten seconds of flight */
+static double dg_compose, dg_draw, dg_swap;
+#include <cpuid.h>
+static double dg_now(void) { return (double)SDL_GetPerformanceCounter() * 1000.0 / (double)SDL_GetPerformanceFrequency(); }
+static int dg_cmp(const void *x, const void *y) { double p = *(const double *)x, q = *(const double *)y; return p < q ? -1 : p > q; }
+static void dg_loop(App *a, double dt, double run) {
+    static uint64_t ic0; static double runsum;
+    static FILE *f; static double v[5][8192], t0; static int n, missed, sec;
+    static uint64_t f0; static uint32_t s0[8], r0[8];
+    Machine *m = a->m;
+    if (!machine_in_3d(m)) { n = 0; return; }
+    double now = dg_now();
+    if (!f) {
+        char p[1200]; snprintf(p, sizeof p, "%stiming-summary.log", a->base); f = fopen(p, "w");
+        if (!f) return;
+        int w = 0, h = 0; SDL_GetWindowSizeInPixels(a->win, &w, &h);
+        fprintf(f, "%s %s, refresh %.2f Hz, window %dx%d, %d cores, sse4.1 %d avx2 %d, %s\n", GAME.name, APP_VERSION, a->refresh, w, h,
+                SDL_GetNumLogicalCPUCores(), SDL_HasSSE41(), SDL_HasAVX2(), a->gl ? crtgl_info(a->gl) : "sdl");
+        fprintf(f, "frame_rate %g frame_pacing %d hires %d shader %s mips %g dots %d\n", a->cfg.frame_rate, a->cfg.frame_pacing, a->cfg.hires, shader_to_str(a->cfg.shader), a->cfg.mips, a->cfg.ground_dots);
+        unsigned id[13] = {0};
+        for (unsigned k = 0; k < 3; k++) __get_cpuid(0x80000002u + k, &id[k * 4], &id[k * 4 + 1], &id[k * 4 + 2], &id[k * 4 + 3]);
+        fprintf(f, "%s\n", (char *)id);
+        fprintf(f, "times in ms per refresh: median/95%%/max\n");
+    }
+    if (!n) { t0 = now; missed = 0; ic0 = m->cpu.icount; runsum = 0; f0 = machine_frames(m); memcpy(s0, m->show_gaps, sizeof s0); memcpy(r0, m->ready_gaps, sizeof r0); }
+    if (n < 8192) {
+        v[0][n] = dt * 1000; v[1][n] = run * 1000; v[2][n] = dg_compose; v[3][n] = dg_draw; v[4][n] = dg_swap; n++;
+        if (n > 1 && a->refresh > 0 && dt * a->refresh > 1.5) missed++;
+    }
+    if (n > 1) runsum += run;
+    if (now - t0 < 10000) return;
+    fprintf(f, "%4d s: fps %.1f of %.1f, refreshes %d missed %d, mips %.0f, work95 %.1f |", sec += 10, (double)(machine_frames(m) - f0) * 1000 / (now - t0), a->pace_rate, n, missed, m->ips, machine_pace_work(m) / 1000);
+    static const char *nm[5] = {"loop", "emulation", "compose", "draw", "swap"};
+    for (int k = 0; k < 5; k++) { qsort(v[k], (size_t)n, sizeof(double), dg_cmp); fprintf(f, " %s %.1f/%.1f/%.1f", nm[k], v[k][n / 2], v[k][n * 95 / 100], v[k][n - 1]); }
+    fprintf(f, " | ns/instr %.1f", runsum * 1e9 / (double)(m->cpu.icount - ic0 + 1));
+    fprintf(f, " | shown after");
+    for (int k = 0; k < 8; k++) if (m->show_gaps[k] - s0[k]) fprintf(f, " %d:%u", k, m->show_gaps[k] - s0[k]);
+    fprintf(f, " | ready after");
+    for (int k = 0; k < 8; k++) if (m->ready_gaps[k] - r0[k]) fprintf(f, " %d:%u", k, m->ready_gaps[k] - r0[k]);
+    fprintf(f, "\n"); fflush(f);
+    n = 0;
+}
+#endif
+
+/* the settings menu lies over the finished picture, after the CRT shader, so
+ * its characters stay sharp: whole pixels where the window has room */
+static uint32_t *menu_picture(App *a, int *smooth) {
+    static uint32_t buf[MENU_W * MENU_H];
+    int ow, oh;
+    if (a->gl) crtgl_output_size(a->gl, &ow, &oh); else SDL_GetRenderOutputSize(a->ren, &ow, &oh);
+    /* it may stick out of the picture a little, not out of the window */
+    float s = SDL_min(SDL_min((float)ow / MENU_W, (float)oh / MENU_H), a->dst.w * 1.1f / MENU_W);
+    /* small: 80% of the picture, but not below the size of the font itself */
+    if (menu_small()) s = SDL_min(s, SDL_max(a->dst.w * 0.8f / MENU_W, 1));
+    float n = SDL_floorf(s + 0.001f);
+    *smooth = n < s * 0.8f;   /* a whole number would be much too small */
+    if (!*smooth) s = n;
+    a->menu_at.w = SDL_floorf(MENU_W * s); a->menu_at.h = SDL_floorf(MENU_H * s);
+    a->menu_at.x = SDL_floorf(a->dst.x + (a->dst.w - a->menu_at.w) / 2);
+    a->menu_at.y = SDL_floorf(a->dst.y + (a->dst.h - a->menu_at.h) / 2);
+    menu_draw(buf);
+    return buf;
 }
 
 static void present_gl(App *a, const uint32_t *img, int w, int h) {
+#ifdef CORE_DIAG_TIMING
+    double dg0 = dg_now();
+#endif
     int shader = a->cfg.shader;
     const char *nm = crtgl_frame(a->gl, img, w, h, img == a->hframe, shader, a->cfg.scale_mode,
                                  a->cfg.aspect, a->cfg.integer_only, &a->dst);
@@ -815,27 +1105,19 @@ static void present_gl(App *a, const uint32_t *img, int w, int h) {
     int hi = img == a->hframe;
     if (nm[0] && nm != a->shader_name) {
         /* not when only the 3D view switched between resolutions */
-        if (a->shader_name && shader != SHADER_NONE && hi == last_hi) {
+        if (a->shader_name && shader != SHADER_NONE && hi == last_hi && !hello(a)) {
             char msg[96]; snprintf(msg, sizeof msg, "Display: %s", nm);
             set_status(a, msg);
         }
         a->shader_name = nm;
     }
     last_hi = hi;
-    if (a->status[0] && SDL_GetTicks() < a->status_until) {
-        gl_text_box(a, 4, 4, a->status, 0xFF78E6FFu);
-    } else if (a->status[0]) {
-        a->status[0] = 0;
-        update_title(a);
+    if (a->menu) {
+        int smooth;
+        const uint32_t *p = menu_picture(a, &smooth);
+        crtgl_overlay_to(a->gl, p, MENU_W, MENU_H, (int)a->menu_at.x, (int)a->menu_at.y, (int)a->menu_at.w, (int)a->menu_at.h, smooth);
     }
-    if (a->cfg.show_fps) {
-        char txt[96];
-        if (a->fps >= 0) snprintf(txt, sizeof txt, "speed %.0f%%  fps %.0f  CPU %.3g MIPS", a->tempo * 100, a->fps, a->m->ips);
-        else snprintf(txt, sizeof txt, "speed %.0f%%  fps -  CPU %.3g MIPS", a->tempo * 100, a->m->ips);
-        int ww, wh; crtgl_output_size(a->gl, &ww, &wh);
-        int x = ww / 2 - (int)strlen(txt) * 8 - 8;
-        gl_text_box(a, x, 4, txt, 0xFFA0FFA0u);
-    }
+    messages(a);
     a->frames_presented++;
     const char *gs = getenv("LWAC_DEBUG_GLSHOT");
     if (gs && a->frames_presented > 3 && a->m->time_us >= atof(gs) * 1e6) { /* emulated seconds */
@@ -857,7 +1139,13 @@ static void present_gl(App *a, const uint32_t *img, int w, int h) {
             done = 1;
         }
     }
+#ifdef CORE_DIAG_TIMING
+    double dg1 = dg_now(); dg_draw = dg1 - dg0;
+#endif
     crtgl_swap(a->gl);
+#ifdef CORE_DIAG_TIMING
+    dg_swap = dg_now() - dg1;
+#endif
 }
 
 static void present(App *a) {
@@ -870,7 +1158,14 @@ static void present(App *a) {
          * resolutions */
         static Uint64 last_ok;
         Uint64 now = SDL_GetTicks();
+#ifdef CORE_DIAG_TIMING
+        double dg0 = dg_now();
+#endif
+        a->m->hires_keep = 1;   /* nothing else draws in hframe */
         if (machine_render_hires(a->m, a->cfg.hires, a->hframe)) last_ok = now;
+#ifdef CORE_DIAG_TIMING
+        dg_compose = dg_now() - dg0;
+#endif
         if (last_ok && now - last_ok < 250) { img = a->hframe; w = 320 * a->cfg.hires; h = 200 * a->cfg.hires; }
     }
     {   /* test hook: save the presented pictures, "<emulated s>,<count>" */
@@ -917,32 +1212,18 @@ static void present(App *a) {
     } else {
         SDL_RenderTexture(a->ren, a->tex, NULL, &a->dst);
     }
-    if (a->status[0] && SDL_GetTicks() < a->status_until) {
-        SDL_SetRenderScale(a->ren, 2, 2);
-        SDL_SetRenderDrawColor(a->ren, 0, 0, 0, 200);
-        SDL_FRect r = {4, 4, (float)(strlen(a->status) * 8 + 8), 14};
-        SDL_RenderFillRect(a->ren, &r);
-        SDL_SetRenderDrawColor(a->ren, 255, 230, 120, 255);
-        SDL_RenderDebugText(a->ren, 8, 7, a->status);
-        SDL_SetRenderScale(a->ren, 1, 1);
-    } else if (a->status[0]) {
-        a->status[0] = 0;
-        update_title(a);
+    if (a->menu) {
+        int smooth;
+        const uint32_t *p = menu_picture(a, &smooth);
+        if (!a->menu_tex) {
+            a->menu_tex = SDL_CreateTexture(a->ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, MENU_W, MENU_H);
+            SDL_SetTextureBlendMode(a->menu_tex, SDL_BLENDMODE_BLEND);
+        }
+        SDL_SetTextureScaleMode(a->menu_tex, smooth ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
+        SDL_UpdateTexture(a->menu_tex, NULL, p, MENU_W * 4);
+        SDL_RenderTexture(a->ren, a->menu_tex, NULL, &a->menu_at);
     }
-    if (a->cfg.show_fps) {
-        char txt[64];
-        if (a->fps >= 0) snprintf(txt, sizeof txt, "speed %.0f%%  fps %.0f  CPU %.3g MIPS", a->tempo * 100, a->fps, a->m->ips);
-        else snprintf(txt, sizeof txt, "speed %.0f%%  fps -  CPU %.3g MIPS", a->tempo * 100, a->m->ips);
-        int ww, wh; SDL_GetRenderOutputSize(a->ren, &ww, &wh);
-        float x = ww / 2.0f - strlen(txt) * 8 - 8;
-        SDL_SetRenderScale(a->ren, 2, 2);
-        SDL_SetRenderDrawColor(a->ren, 0, 0, 0, 200);
-        SDL_FRect r = {x, 4, (float)(strlen(txt) * 8 + 8), 14};
-        SDL_RenderFillRect(a->ren, &r);
-        SDL_SetRenderDrawColor(a->ren, 160, 255, 160, 255);
-        SDL_RenderDebugText(a->ren, x + 4, 7, txt);
-        SDL_SetRenderScale(a->ren, 1, 1);
-    }
+    messages(a);
     SDL_RenderPresent(a->ren);
 }
 
@@ -1170,6 +1451,7 @@ static void key_note(App *a, int xt) {
 }
 
 static void update_rudder(App *a, float r, double now_ms, int menu) {
+    if (GAME.rudder && GAME.rudder(a->m, menu ? 0 : r)) return;
     if (menu) return; /* not in flight: leave the rudder as it is */
     const double period = 100.0;
     float s = r < 0 ? -r : r;
@@ -1316,7 +1598,10 @@ static void update_view(App *a) {
      * (forward on up and on centre), so that pushing the stick up brings
      * back the forward view after a view chosen on the keyboard */
     if (d + 1 != a->view_dir) {
-        if (a->view_dir) tap(a, 0, dir);
+        if (a->view_dir) {
+            int k = GAME.look ? GAME.look(a->m, d, dir) : dir;
+            if (k) tap(a, 0, k);
+        }
         a->view_dir = d + 1;
     }
 }
@@ -1450,6 +1735,7 @@ static void stick_button(App *a, int b, int down) {
 
 static void stick_release_all(App *a) {
     for (int b = 0; b < STK_BUTTONS; b++) { if (a->stk_route[b]) stick_button(a, b, 0); a->stk_held[b] = 0; }
+    if (GAME.rudder) GAME.rudder(a->m, 0);
 }
 
 /* The throttle lever sets the game's throttle with the + and - keys (keypad),
@@ -1621,12 +1907,316 @@ static int find_game_below(const char *root, int depth, char *out, size_t outsz)
     return found;
 }
 
+/* what the buttons do, from the settings */
+static void parse_actions(App *a) {
+    for (int i = 0; pad_names[i]; i++) { a->pad_act[i] = parse_action(a->cfg.pad[i]); a->pad_layer_act[i] = parse_action(a->cfg.pad_layer[i]); }
+    a->lt_act = parse_action(a->cfg.pad_lt);
+    a->rt_act = parse_action(a->cfg.pad_rt);
+    a->pad_act[PB_LT] = a->lt_act; a->pad_act[PB_RT] = a->rt_act;
+    a->pad_layer_act[PB_LT] = parse_action(a->cfg.pad_layer[PB_LT]);
+    a->pad_layer_act[PB_RT] = parse_action(a->cfg.pad_layer[PB_RT]);
+    for (int i = 0; i < STK_BUTTONS; i++) a->stk_act[i] = parse_action(a->cfg.stk[i]);
+}
+
+/* ------------------------------------------------------------------ settings menu */
+/* the names of the devices, for the menu */
+static void menu_devices(App *a) {
+    menu_pad_device(a->pad ? SDL_GetGamepadName(a->pad) ? SDL_GetGamepadName(a->pad) : "gamepad" : NULL);
+    char list[400] = "";
+    size_t o = 0;
+    int n = 0;
+    SDL_JoystickID *ids = SDL_GetJoysticks(&n);
+    for (int i = 0; ids && i < n; i++) {
+        const char *nm = SDL_IsGamepad(ids[i]) ? NULL : SDL_GetJoystickNameForID(ids[i]);
+        if (!nm) continue;
+        /* part of the name is enough for device=; no signs in it that the list uses */
+        char part[41], line[64]; snprintf(part, sizeof part, "%.*s", (int)SDL_min(strcspn(nm, "|=;"), 40), nm);
+        while (part[0] && part[strlen(part) - 1] == ' ') part[strlen(part) - 1] = 0;
+        snprintf(line, sizeof line, "|%s=", part);
+        if (!part[0] || strstr(list, line)) continue;
+        if (o + strlen(line) + 16 > sizeof list) break;
+        o += (size_t)snprintf(list + o, sizeof list - o, "%s%.14s", line, part);
+    }
+    SDL_free(ids);
+    SDL_Joystick *j = a->stick ? a->stick : a->ncand ? a->cand[0] : NULL;
+    const char *jn = j ? SDL_GetJoystickName(j) : NULL;
+    menu_stick_device(j ? jn ? jn : "joystick" : NULL, j ? SDL_GetNumJoystickButtons(j) : 0, j ? SDL_GetNumJoystickAxes(j) : 0, list);
+}
+
+/* the settings as the program has them now, in the menu: written as the ini
+ * file would be and read back, so that nothing has to be listed twice */
+static void menu_read(App *a, int defaults) {
+    char p[1300];
+    const char *t = getenv("TEMP");
+    if (t && *t) snprintf(p, sizeof p, "%s/%s-menu.tmp", t, GAME.short_name);
+    else snprintf(p, sizeof p, "%s%s-menu.tmp", a->base, GAME.short_name);
+    config_write(p, &a->cfg);
+    FILE *f = fopen(p, "r");
+    if (f) { menu_values(f, defaults); fclose(f); }
+    remove(p);
+}
+
+/* what the menu changed, kept in the ini file (its comments stay) */
+static struct { char section[16], key[40], value[48]; } menu_new[64];
+static int menu_nnew;
+static void menu_write(App *a) {
+    for (int i = 0; i < menu_nnew; i++) ini_set(a->ini_path, menu_new[i].section, menu_new[i].key, menu_new[i].value);
+    menu_nnew = 0;
+}
+
+/* a setting changed in the menu: read as from the ini file, and carried out */
+static void menu_set(const char *section, const char *k, const char *v) {
+    App *a = the_app;
+    int i = 0;
+    while (i < menu_nnew && (strcmp(menu_new[i].section, section) || strcmp(menu_new[i].key, k))) i++;
+    if (i == 64) { menu_write(a); i = 0; }
+    if (i == menu_nnew) menu_nnew++;
+    snprintf(menu_new[i].section, sizeof menu_new[i].section, "%s", section);
+    snprintf(menu_new[i].key, sizeof menu_new[i].key, "%s", k);
+    snprintf(menu_new[i].value, sizeof menu_new[i].value, "%s", v);
+
+    config_set(&a->cfg, section, k, v);
+    if (!strcmp(section, "display")) {
+        if (!strcmp(k, "fullscreen")) { SDL_SetWindowFullscreen(a->win, a->cfg.fullscreen); if (a->cfg.fullscreen) a->menu_capture = 1; }
+        else if (!strcmp(k, "shader")) a->shader_name = NULL;
+        else if (!strcmp(k, "monitor")) {
+            a->monitor_ega = a->cfg.monitor < 0 ? (GAME.monitor_ega ? GAME.monitor_ega(a->m) != 0 : GAME.ega_monitor) : a->cfg.monitor;
+            if (a->gl) crtgl_set_monitor(a->gl, a->monitor_ega);
+            a->shader_name = NULL;
+        } else if (!strcmp(k, "white_point")) { if (a->gl) crtgl_set_white_point(a->gl, (float)a->cfg.white_point); }
+        else if (!strcmp(k, "scale")) { a->tex_w = 0; a->shader_name = NULL; }   /* the texture is made again */
+        else if (!strcmp(k, "aspect") || !strcmp(k, "integer")) update_layout(a);
+        else if (!strcmp(k, "hires")) { machine_set_hires(a->m, a->cfg.hires > 0); a->shader_name = NULL; a->hires_told = 0; }
+        else if (!strcmp(k, "sky_bands")) a->m->post_fx = a->cfg.sky_bands;
+        else if (!strncmp(k, "ground_dots", 11)) {
+            a->m->ground_dots = a->cfg.ground_dots;
+            a->m->dots_random = a->cfg.ground_dots_randomize;
+            a->m->dots_no_sea = !a->cfg.ground_dots_sea;
+            a->m->dots_spacing = a->cfg.ground_dots_spacing;
+        }
+    } else if (!strcmp(section, "game")) {
+        if (!strcmp(k, "volume")) {
+            if (a->audio) SDL_SetAudioStreamGain(a->audio, a->cfg.volume / 100.0f);
+            if (a->src_audio) SDL_SetAudioStreamGain(a->src_audio, a->cfg.volume / 100.0f);
+        } else if (!strcmp(k, "speaker")) { if (a->audio) machine_set_speaker_mode(a->m, a->cfg.speaker); }
+        else if (!strcmp(k, "mips")) { a->m->ips = a->cfg.mips; update_title(a); }
+        else if (!strcmp(k, "frame_rate") || !strcmp(k, "frame_pacing")) { a->pace_more = a->pace_kmore = 0; a->pace_rate = -1; apply_rate(a); }
+        else if (!strcmp(k, "key_repeat_rate")) a->m->typ_rate_hz = a->cfg.key_rate;
+        else if (!strcmp(k, "key_repeat_delay")) a->m->typ_delay_us = a->cfg.key_delay * 1000.0;
+    } else if (!strcmp(section, "joystick") && !strcmp(k, "device")) {
+        if (a->stick) { stick_release_all(a); SDL_CloseJoystick(a->stick); a->stick = NULL; }
+        while (a->ncand) SDL_CloseJoystick(a->cand[--a->ncand]);
+        open_sticks(a);
+        menu_devices(a);
+    } else {
+        parse_actions(a);
+        if (!strncmp(k, "axis_", 5)) { a->thr_seen = a->thr_active = a->thr_open = 0; if (GAME.rudder) GAME.rudder(a->m, 0); }
+    }
+    if (GAME.menu_changed) GAME.menu_changed(a->m, section, k);
+}
+
+/* the emulation stands still: the settings menu, or a screen of the game profile's own */
+static int held(App *a) { return a->menu || (GAME.paused && GAME.paused(a->m)); }
+
+static void menu_open(App *a) {
+    if (a->menu) return;
+    /* let go of everything the game holds */
+    int n = 0; const bool *ks = SDL_GetKeyboardState(&n);
+    for (int sc = 0; sc < n && sc < SDL_SCANCODE_COUNT; sc++) if (ks[sc]) {
+        int xt = sdl_to_xt((SDL_Scancode)sc);
+        if (GAME.key) GAME.key(a->m, sc, 0, 0, 0);
+        if (xt) send_key(a, xt, 0);
+        a->menu_key[sc] = 1;
+    }
+    memset(a->kb_held, 0, sizeof a->kb_held); memset(a->kb_taken, 0, sizeof a->kb_taken);
+    a->kb_x = a->kb_y = 0;
+    pad_release_all(a);
+    if (a->stick) stick_release_all(a);
+    if (a->lt_down) { a->lt_down = 0; do_action(a, &a->lt_act, 0); }
+    if (a->rt_down) { a->rt_down = 0; do_action(a, &a->rt_act, 0); }
+    a->joy_buttons = 0; a->pad_x = a->pad_y = 0;
+    mouse_bits(a, 0, 7, 0); mouse_bits(a, 1, 7, 0);
+    a->point_btn = 0;
+    machine_joystick(a->m, 0, 0, -2, -2, 0);
+
+    a->menu_capture = a->captured;
+    a->captured = 0;
+    SDL_SetWindowRelativeMouseMode(a->win, false);
+    SDL_ShowCursor();
+    if (a->audio) SDL_PauseAudioStreamDevice(a->audio);
+    if (a->m->synth && synth_kind(a->m->synth) == SYNTH_PORT) synth_silence(a->m->synth, a->m->time_us);
+    menu_read(a, 0);
+    menu_devices(a);
+    menu_opened();
+    a->menu_dir = 0; a->menu_stick_btn = ~0u;
+    a->menu = 1;
+}
+static void menu_close(App *a) {
+    if (!a->menu) return;
+    a->menu = 0;
+    menu_write(a);
+    if (a->audio) SDL_ResumeAudioStreamDevice(a->audio);
+    if (a->menu_capture && !a->pointing && !GAME.mouse_absolute && (SDL_GetWindowFlags(a->win) & SDL_WINDOW_INPUT_FOCUS)) {
+        a->captured = 1;
+        SDL_SetWindowRelativeMouseMode(a->win, true);
+    }
+    a->pointer_ms = SDL_GetTicks();
+    if (menu_needs_restart()) set_status(a, "Saved. Settings with * work after a restart of the game");
+}
+
+/* 1 = the menu used this key */
+static int menu_keys(App *a, const SDL_KeyboardEvent *e) {
+    SDL_Scancode sc = e->scancode;
+    if (sc >= SDL_SCANCODE_COUNT) return 0;
+    int mod_key = sc == SDL_SCANCODE_LCTRL || sc == SDL_SCANCODE_RCTRL || sc == SDL_SCANCODE_LALT || sc == SDL_SCANCODE_RALT || sc == SDL_SCANCODE_LSHIFT || sc == SDL_SCANCODE_RSHIFT;
+    if (!e->down) {
+        if (!a->menu_key[sc]) return a->menu;
+        a->menu_key[sc] = 0;
+        /* Ctrl, Alt or Shift let go with no other key pressed: that key itself */
+        if (a->menu && menu_waits() == MENU_KEY && mod_key)
+            menu_bind(sc == SDL_SCANCODE_LCTRL || sc == SDL_SCANCODE_RCTRL ? "CTRL" : sc == SDL_SCANCODE_LALT || sc == SDL_SCANCODE_RALT ? "ALT" : "SHIFT");
+        return 1;
+    }
+    if (a->menu && menu_waits() && !e->repeat) {
+        a->menu_key[sc] = 1;
+        if (sc == SDL_SCANCODE_ESCAPE) menu_back();
+        else if (menu_waits() == MENU_KEY && !mod_key) {
+            char k[16], t[40];
+            name_of_key(sdl_to_xt(sc), k, sizeof k);
+            if (!k[0]) return 1;
+            snprintf(t, sizeof t, "%s%s%s%s", e->mod & SDL_KMOD_CTRL ? "CTRL+" : "", e->mod & SDL_KMOD_ALT ? "ALT+" : "", e->mod & SDL_KMOD_SHIFT ? "SHIFT+" : "", k);
+            menu_bind(t);
+        }
+        return 1;
+    }
+    if (e->repeat && a->menu_key[sc] && !a->menu) return 1;
+    if (sc == SDL_SCANCODE_M && (e->mod & SDL_KMOD_CTRL) && !(e->mod & (SDL_KMOD_ALT | SDL_KMOD_SHIFT))) {
+        if (!e->repeat) { if (a->menu) menu_close(a); else menu_open(a); }
+        a->menu_key[sc] = 1;
+        return 1;
+    }
+    if (!a->menu) return 0;
+    /* full screen and the screenshot work as always */
+    if (!(e->mod & SDL_KMOD_CTRL) && (sc == SDL_SCANCODE_F11 || sc == SDL_SCANCODE_F12)) return 0;
+    if (sc == SDL_SCANCODE_RETURN && (e->mod & SDL_KMOD_ALT)) return 0;
+    a->menu_key[sc] = 1;
+    menu_pad(0);
+    switch (sc) {
+    case SDL_SCANCODE_UP: case SDL_SCANCODE_KP_8: menu_do(MENU_UP); break;
+    case SDL_SCANCODE_DOWN: case SDL_SCANCODE_KP_2: menu_do(MENU_DOWN); break;
+    case SDL_SCANCODE_LEFT: case SDL_SCANCODE_KP_4: menu_do(MENU_LEFT); break;
+    case SDL_SCANCODE_RIGHT: case SDL_SCANCODE_KP_6: menu_do(MENU_RIGHT); break;
+    case SDL_SCANCODE_RETURN: case SDL_SCANCODE_KP_ENTER: case SDL_SCANCODE_SPACE: if (!e->repeat) menu_do(MENU_NEXT); break;
+    case SDL_SCANCODE_HOME: menu_do(MENU_FIRST); break;
+    case SDL_SCANCODE_END: menu_do(MENU_LAST); break;
+    case SDL_SCANCODE_TAB: menu_do(e->mod & SDL_KMOD_SHIFT ? MENU_TAB_BACK : MENU_TAB); break;
+    case SDL_SCANCODE_PAGEDOWN: menu_do(MENU_TAB); break;
+    case SDL_SCANCODE_PAGEUP: menu_do(MENU_TAB_BACK); break;
+    case SDL_SCANCODE_DELETE: if (!e->repeat) menu_do(MENU_DEFAULT); break;
+    case SDL_SCANCODE_BACKSPACE: if (!e->repeat) menu_do(MENU_CLEAR); break;
+    case SDL_SCANCODE_ESCAPE: if (!menu_back()) menu_close(a); break;
+    default: break;
+    }
+    return 1;
+}
+
+/* the mouse, in window coordinates */
+static void menu_point(App *a, float mx, float my, int click, int wheel) {
+    float d = SDL_GetWindowPixelDensity(a->win);
+    if (a->menu_at.w <= 0 || a->menu_at.h <= 0) return;
+    menu_mouse((int)SDL_floorf((mx * d - a->menu_at.x) * MENU_W / a->menu_at.w), (int)SDL_floorf((my * d - a->menu_at.y) * MENU_H / a->menu_at.h), click, wheel);
+}
+
+/* both sticks of the gamepad pressed in: the menu; in the menu its buttons.
+ * 1 = the menu used this one */
+static int menu_button(App *a, int b, int down) {
+    if (down && a->pad && (b == SDL_GAMEPAD_BUTTON_LEFT_STICK || b == SDL_GAMEPAD_BUTTON_RIGHT_STICK) &&
+        SDL_GetGamepadButton(a->pad, SDL_GAMEPAD_BUTTON_LEFT_STICK) && SDL_GetGamepadButton(a->pad, SDL_GAMEPAD_BUTTON_RIGHT_STICK)) {
+        if (a->menu) menu_close(a); else { menu_open(a); menu_pad(1); }
+        return 1;
+    }
+    if (!a->menu) return 0;
+    if (!down) return 1;
+    menu_pad(1);
+    if (menu_waits()) { if (b == SDL_GAMEPAD_BUTTON_EAST) menu_back(); return 1; }
+    if (strcmp(menu_page(), MENU_STICK) && menu_page()[0] && b != SDL_GAMEPAD_BUTTON_SOUTH && b != SDL_GAMEPAD_BUTTON_EAST &&
+        !(b >= SDL_GAMEPAD_BUTTON_DPAD_UP && b <= SDL_GAMEPAD_BUTTON_DPAD_RIGHT)) {
+        if (b < SDL_GAMEPAD_BUTTON_DPAD_UP) menu_goto(strcmp(menu_page(), MENU_LAYER) ? "gamepad" : "gamepad_layer", pad_names[b]);   /* to its line */
+        return 1;
+    }
+    switch (b) {
+    case SDL_GAMEPAD_BUTTON_SOUTH: menu_do(MENU_NEXT); break;
+    case SDL_GAMEPAD_BUTTON_EAST: if (!menu_back()) menu_close(a); break;
+    case SDL_GAMEPAD_BUTTON_WEST: menu_do(MENU_DEFAULT); break;
+    case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: menu_do(MENU_TAB_BACK); break;
+    case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: menu_do(MENU_TAB); break;
+    default: break;   /* the d-pad: menu_poll, which repeats it */
+    }
+    return 1;
+}
+
+/* the d-pad, the left stick, and the hat and first two buttons of a flight stick */
+static void menu_poll(App *a) {
+    int dir = 0;
+    if (a->pad) {
+        int x = SDL_GetGamepadAxis(a->pad, SDL_GAMEPAD_AXIS_LEFTX), y = SDL_GetGamepadAxis(a->pad, SDL_GAMEPAD_AXIS_LEFTY);
+        if (SDL_GetGamepadButton(a->pad, SDL_GAMEPAD_BUTTON_DPAD_UP) || (y < -20000 && abs(y) > abs(x))) dir = MENU_UP;
+        else if (SDL_GetGamepadButton(a->pad, SDL_GAMEPAD_BUTTON_DPAD_DOWN) || (y > 20000 && abs(y) > abs(x))) dir = MENU_DOWN;
+        else if (SDL_GetGamepadButton(a->pad, SDL_GAMEPAD_BUTTON_DPAD_LEFT) || x < -20000) dir = MENU_LEFT;
+        else if (SDL_GetGamepadButton(a->pad, SDL_GAMEPAD_BUTTON_DPAD_RIGHT) || x > 20000) dir = MENU_RIGHT;
+        if (dir) menu_pad(1);
+        int t = (SDL_GetGamepadAxis(a->pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 16000 ? 1 : 0) | (SDL_GetGamepadAxis(a->pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 16000 ? 2 : 0);
+        if ((t & ~a->menu_trig) && menu_page()[0] && strcmp(menu_page(), MENU_STICK))
+            menu_goto(strcmp(menu_page(), MENU_LAYER) ? "gamepad" : "gamepad_layer", (t & ~a->menu_trig) & 1 ? "lt" : "rt");
+        a->menu_trig = t;
+    }
+    if (!a->stick && a->ncand) { choose_stick(a); if (a->stick) menu_devices(a); }
+    if (a->stick) {
+        Uint8 h = SDL_GetNumJoystickHats(a->stick) > 0 ? SDL_GetJoystickHat(a->stick, 0) : 0;
+        if (!dir) dir = h & SDL_HAT_UP ? MENU_UP : h & SDL_HAT_DOWN ? MENU_DOWN : h & SDL_HAT_LEFT ? MENU_LEFT : h & SDL_HAT_RIGHT ? MENU_RIGHT : 0;
+        unsigned b = 0, press;
+        for (int i = 0; i < 32 && i < SDL_GetNumJoystickButtons(a->stick); i++) if (SDL_GetJoystickButton(a->stick, i)) b |= 1u << i;
+        press = b & ~a->menu_stick_btn;
+        a->menu_stick_btn = b;
+        if (!strcmp(menu_page(), MENU_STICK)) {   /* to the line of the button pressed */
+            for (int i = 0; i < 32; i++) if (press >> i & 1) { char k[12]; snprintf(k, sizeof k, "button%d", i + 1); menu_goto("joystick", k); }
+        } else if (press & 1) menu_do(MENU_NEXT);
+        else if ((press & 2) && !menu_back()) { menu_close(a); return; }
+        /* waiting for an axis: the first one that goes far from where it was */
+        int na = SDL_min(SDL_GetNumJoystickAxes(a->stick), 16), wait = menu_waits() == MENU_AXIS;
+        for (int i = 0; i < na && wait; i++) {
+            float v = SDL_GetJoystickAxis(a->stick, i) / 32767.0f;
+            if (!a->menu_waited) a->menu_rest[i] = v;
+            else if (SDL_fabsf(v - a->menu_rest[i]) > 0.5f) { char t[8]; snprintf(t, sizeof t, "%d", i); menu_bind(t); wait = 0; }
+        }
+        a->menu_waited = wait;
+    }
+    if (menu_waits()) dir = 0;
+    Uint64 now = SDL_GetTicks();
+    if (dir != a->menu_dir) { a->menu_dir = dir; a->menu_next = now + 400; if (dir) menu_do(dir); }
+    else if (dir && now >= a->menu_next) { a->menu_next = now + 70; menu_do(dir); }
+}
+
 static void build_args(App *a, char *out, size_t n, int have_pad) {
     int joy = a->cfg.joystick < 0 ? (have_pad || a->cfg.kb_flight) : a->cfg.joystick;
     a->game_joy = joy;
     if (a->cfg.args[0]) { snprintf(out, n, "%s", a->cfg.args); return; }
     out[0] = 0;
     if (GAME.build_args) GAME.build_args(&a->cfg, joy, out, n);
+}
+
+/* "0.2.32" as one number to compare; 0 when there is none */
+static int version_num(const char *s) {
+    int a = 0, b = 0, c = 0;
+    return sscanf(s, "%d.%d.%d", &a, &b, &c) == 3 ? a * 1000000 + b * 1000 + c : 0;
+}
+
+/* the version in the first line of an ini file ("; <name> v0.2.25 settings");
+ * 0 when it has none (the first versions) */
+static int ini_version(const char *line) {
+    const char *e = strstr(line, " settings"), *v = NULL;
+    for (const char *p = line; (p = strstr(p, " v")) && (!e || p < e); p += 2) v = p + 2;
+    return v ? version_num(v) : 0;
 }
 
 int main(int argc, char **argv) {
@@ -1639,6 +2229,10 @@ int main(int argc, char **argv) {
     snprintf(INI_NAME, sizeof INI_NAME, "%s-enhanced.ini", GAME.short_name);
     char ini[1200];
     snprintf(ini, sizeof ini, "%s%s", a->base, INI_NAME);
+    /* the menu takes the default values from what an ini file would say now */
+    menu_init(menu_set);
+    menu_read(a, 1);
+    if (getenv("LWAC_MENU_CHECK")) { const char *e = menu_check(); fprintf(stderr, "[menu] %s\n", e ? e : "all texts fit"); }
     config_load(&a->cfg, ini);
     snprintf(a->ini_path, sizeof a->ini_path, "%s", ini);
     /* An ini file from an older version is rewritten in the current layout:
@@ -1656,6 +2250,9 @@ int main(int argc, char **argv) {
             /* 0.1.0 of the Battlehawks and TFH ports wrote the core default
              * mips=40, far too fast for these games */
             if (GAME.default_mips > 0 && strstr(first, " v0.1.0 settings") && a->cfg.mips == 40) a->cfg.mips = GAME.default_mips;
+            if (GAME.mips_since && a->cfg.mips == GAME.mips_before && ini_version(first) < version_num(GAME.mips_since))
+                a->cfg.mips = GAME.default_mips;
+            if (GAME.ini_older) GAME.ini_older(ini_version(first));
             char bak[1300]; snprintf(bak, sizeof bak, "%s.bak", ini);
             remove(bak);
             rename(ini, bak);
@@ -1763,13 +2360,7 @@ int main(int argc, char **argv) {
     }
     if (a->cfg.fullscreen) SDL_SetWindowFullscreen(a->win, true);
 
-    for (int i = 0; pad_names[i]; i++) { a->pad_act[i] = parse_action(a->cfg.pad[i]); a->pad_layer_act[i] = parse_action(a->cfg.pad_layer[i]); }
-    a->lt_act = parse_action(a->cfg.pad_lt);
-    a->rt_act = parse_action(a->cfg.pad_rt);
-    a->pad_act[PB_LT] = a->lt_act; a->pad_act[PB_RT] = a->rt_act;
-    a->pad_layer_act[PB_LT] = parse_action(a->cfg.pad_layer[PB_LT]);
-    a->pad_layer_act[PB_RT] = parse_action(a->cfg.pad_layer[PB_RT]);
-    for (int i = 0; i < STK_BUTTONS; i++) a->stk_act[i] = parse_action(a->cfg.stk[i]);
+    parse_actions(a);
     open_first_pad(a);
     open_sticks(a);
 
@@ -1789,9 +2380,16 @@ int main(int argc, char **argv) {
     if (a->gl) crtgl_set_monitor(a->gl, a->monitor_ega);
     if (a->gl && a->cfg.white_point > 0) crtgl_set_white_point(a->gl, (float)a->cfg.white_point);
     a->m->ips = a->cfg.mips;
+    /* a game that moves by the clock gets a lower frame rate when it cannot
+     * keep up, not a faster CPU (apply_rate) */
+    if (GAME.fps_by_clock) a->m->pace_boost = 1.0;
     set_game_rate(a, a->cfg.frame_rate);
     a->pace_rate = a->cfg.frame_rate;
     a->m->post_fx = a->cfg.sky_bands;
+    a->m->ground_dots = a->cfg.ground_dots;
+    a->m->dots_random = a->cfg.ground_dots_randomize;
+    a->m->dots_no_sea = !a->cfg.ground_dots_sea;
+    a->m->dots_spacing = a->cfg.ground_dots_spacing;
     a->m->typ_rate_hz = a->cfg.key_rate;
     a->m->typ_delay_us = a->cfg.key_delay * 1000.0;
     a->frame = calloc(640 * 480, 4);
@@ -1829,8 +2427,11 @@ int main(int argc, char **argv) {
     }
 
     if (GAME.start) GAME.start(a->m, &a->cfg);
+    menu_has((a->gl ? MENU_HAS_GL : 0) | (machine_has_hires() ? MENU_HAS_HIRES : 0));
+    menu_read(a, 0);
+    menu_started();
     if (a->cfg.fullscreen) set_capture(a, 1);
-    else if (!GAME.mouse_absolute) set_status(a, "Click in the window to use the mouse (Ctrl+F10 releases it)");
+    else if (!GAME.mouse_absolute && !GAME.mouse_menu) set_status(a, "Click in the window to use the mouse (Ctrl+F10 releases it)");
     if (!a->gl && !a->cfg.renderer_sdl && a->cfg.shader != SHADER_NONE)
         set_status(a, "OpenGL 3.3 not available: CRT shader off (see the -gl.log file)");
     Uint64 last = SDL_GetPerformanceCounter();
@@ -1871,8 +2472,9 @@ int main(int argc, char **argv) {
                 if (a->recording && a->rec.log)
                     fprintf(a->rec.log, "KEY t=%llu sc=%d (%s) %s repeat=%d mod=%04X in3d=%d\n", (unsigned long long)(SDL_GetTicks() - a->rec_start), (int)sc,
                             SDL_GetScancodeName(sc), down ? "down" : "up", e.key.repeat, e.key.mod, machine_in_3d(a->m));
-                if (GAME.key && GAME.key(a->m, (int)sc, down, e.key.repeat, (int)e.key.mod)) break;
-                if (a->cfg.diag_keys && sc == SDL_SCANCODE_F5 && (e.key.mod & SDL_KMOD_CTRL)) {
+                if (menu_keys(a, &e.key)) break;
+                if (!a->menu && GAME.key && GAME.key(a->m, (int)sc, down, e.key.repeat, (int)e.key.mod)) break;
+                if (!a->menu && a->cfg.diag_keys && sc == SDL_SCANCODE_F5 && (e.key.mod & SDL_KMOD_CTRL)) {
                     if (down && !e.key.repeat) { rec_toggle(a); send_key(a, 0x1D, 0); }
                     break;
                 }
@@ -1894,7 +2496,7 @@ int main(int argc, char **argv) {
                     break;
                 }
                 if ((sc == SDL_SCANCODE_F11 || sc == SDL_SCANCODE_F12) && (e.key.mod & SDL_KMOD_CTRL)) {
-                    if (down && a->cfg.frame_rate > 0) {
+                    if (down && a->cfg.frame_rate > 0 && !GAME.fps_by_clock) {
                         /* frames are paced: the frame rate is the game speed */
                         if (GAME.fps_step > 0) a->cfg.frame_rate += sc == SDL_SCANCODE_F12 ? GAME.fps_step : -GAME.fps_step;
                         else a->cfg.frame_rate = SDL_round(a->cfg.frame_rate * (sc == SDL_SCANCODE_F12 ? 1.1 : 1 / 1.1));
@@ -1958,7 +2560,32 @@ int main(int argc, char **argv) {
                         ini_set(a->ini_path, "display", "hires", a->cfg.hires ? "4" : "0");
                         a->shader_name = NULL;
                         a->hires_told = 0;
-                        set_status(a, a->cfg.hires ? "High-resolution 3D on (experimental, saved)" : "High-resolution 3D off (saved)");
+                        set_status(a, a->cfg.hires ? "High-resolution 3D on (saved)" : "High-resolution 3D off (saved)");
+                        send_key(a, 0x1D, 0);
+                    }
+                    break;
+                }
+                /* Ctrl+D: ground dots on/off (games that draw them) */
+                if (sc == SDL_SCANCODE_D && (e.key.mod & SDL_KMOD_CTRL) && GAME.dots_help) {
+                    if (down && !e.key.repeat) {
+                        a->cfg.ground_dots = !a->cfg.ground_dots;
+                        a->m->ground_dots = a->cfg.ground_dots;
+                        ini_set(a->ini_path, "display", "ground_dots", a->cfg.ground_dots ? "1" : "0");
+                        set_status(a, !a->cfg.ground_dots ? "Ground dots off (saved)" :
+                                      a->cfg.hires || !GAME.view ? "Ground dots on (saved)" :
+                                      "Ground dots on (saved; they show in the high-resolution 3D view, Ctrl+F4)");
+                        send_key(a, 0x1D, 0);
+                    }
+                    break;
+                }
+                if (sc == SDL_SCANCODE_R && (e.key.mod & SDL_KMOD_CTRL) && GAME.fps_by_clock && a->cfg.frame_rate > 0) {
+                    /* evenly shown, or frame_rate where it does not fit the monitor */
+                    if (down && !e.key.repeat) {
+                        a->cfg.frame_pacing = !a->cfg.frame_pacing;
+                        a->pace_more = a->pace_kmore = 0;
+                        a->pace_rate = -1; apply_rate(a);
+                        ini_set(a->ini_path, "game", "frame_pacing", a->cfg.frame_pacing ? "on" : "off");
+                        set_status(a, a->cfg.frame_pacing ? "Frame pacing: on" : "Frame pacing: off");
                         send_key(a, 0x1D, 0);
                     }
                     break;
@@ -1997,6 +2624,9 @@ int main(int argc, char **argv) {
                 break;
             }
             case SDL_EVENT_MOUSE_MOTION: {
+                a->pointer_ms = SDL_GetTicks();
+                if (a->menu) break;
+                if (a->pointing) { point_at(a, e.motion.x, e.motion.y); break; }
                 if (GAME.mouse_absolute) {
                     /* where the pointer is over the picture is where the game's is */
                     if (a->dst.w <= 0 || a->dst.h <= 0) break;
@@ -2020,11 +2650,28 @@ int main(int argc, char **argv) {
                 break;
             }
             case SDL_EVENT_WINDOW_FOCUS_LOST:
+                if (a->menu) menu_write(a);
                 set_capture(a, 0); memset(a->kb_held, 0, sizeof a->kb_held); memset(a->kb_taken, 0, sizeof a->kb_taken);
                 if (GAME.pad_style == PAD_ACTION) pad_release_all(a);
                 mouse_bits(a, 0, 7, 0);
                 break;
+            case SDL_EVENT_MOUSE_WHEEL:
+                if (a->menu) menu_point(a, e.wheel.mouse_x, e.wheel.mouse_y, 0, e.wheel.y > 0 ? 1 : e.wheel.y < 0 ? -1 : 0);
+                break;
             case SDL_EVENT_MOUSE_BUTTON_DOWN: case SDL_EVENT_MOUSE_BUTTON_UP: {
+                a->pointer_ms = SDL_GetTicks();
+                if (a->menu) {
+                    int b = e.button.button == SDL_BUTTON_LEFT ? 1 : e.button.button == SDL_BUTTON_RIGHT ? 2 : 0;
+                    menu_pad(0);
+                    if (b && e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) menu_point(a, e.button.x, e.button.y, b, 0);
+                    break;
+                }
+                if (a->pointing) {
+                    int b = e.button.button == SDL_BUTTON_LEFT ? 1 : e.button.button == SDL_BUTTON_RIGHT ? 2 : e.button.button == SDL_BUTTON_MIDDLE ? 4 : 0;
+                    if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) a->point_btn |= b; else a->point_btn &= ~b;
+                    point_at(a, e.button.x, e.button.y);
+                    break;
+                }
                 if (!a->captured && !GAME.mouse_absolute) {
                     if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) set_capture(a, 1);
                     break;
@@ -2033,14 +2680,16 @@ int main(int argc, char **argv) {
                 mouse_bits(a, 0, bit, e.type == SDL_EVENT_MOUSE_BUTTON_DOWN);
                 break;
             }
-            case SDL_EVENT_GAMEPAD_ADDED: open_first_pad(a); break;
-            case SDL_EVENT_JOYSTICK_ADDED: open_sticks(a); break;
-            case SDL_EVENT_JOYSTICK_REMOVED: close_stick(a, e.jdevice.which); break;
+            case SDL_EVENT_GAMEPAD_ADDED: open_first_pad(a); menu_devices(a); break;
+            case SDL_EVENT_JOYSTICK_ADDED: open_sticks(a); menu_devices(a); break;
+            case SDL_EVENT_JOYSTICK_REMOVED: close_stick(a, e.jdevice.which); menu_devices(a); break;
             case SDL_EVENT_GAMEPAD_REMOVED:
-                if (a->pad && SDL_GetGamepadID(a->pad) == e.gdevice.which) { pad_release_all(a); SDL_CloseGamepad(a->pad); a->pad = NULL; set_status(a, "Gamepad disconnected"); open_first_pad(a); }
+                if (a->pad && SDL_GetGamepadID(a->pad) == e.gdevice.which) { pad_release_all(a); SDL_CloseGamepad(a->pad); a->pad = NULL; set_status(a, "Gamepad disconnected"); open_first_pad(a); menu_devices(a); }
                 break;
             case SDL_EVENT_GAMEPAD_BUTTON_DOWN: case SDL_EVENT_GAMEPAD_BUTTON_UP: {
                 int down = e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+                if (a->pad && e.gbutton.which != SDL_GetGamepadID(a->pad)) { if (a->menu) break; }
+                else if (menu_button(a, e.gbutton.button, down)) break;
                 pad_button(a, e.gbutton.button, down);
                 break;
             }
@@ -2048,7 +2697,13 @@ int main(int argc, char **argv) {
             }
         }
 
-        if (GAME.mouse_absolute) {
+        if (a->menu) {
+            static int fs = -1;
+            if (fs != a->cfg.fullscreen) { fs = a->cfg.fullscreen; menu_read(a, 0); }   /* F11 in the menu */
+            SDL_ShowCursor();
+        }
+        else pointer_look(a);
+        if (GAME.mouse_absolute && !a->menu) {
             /* the game draws its own pointer: hide the system one over the picture */
             float mx, my; SDL_GetMouseState(&mx, &my);
             float d = SDL_GetWindowPixelDensity(a->win);
@@ -2073,7 +2728,15 @@ int main(int argc, char **argv) {
         double edt = dt;
         if (a->pace_n) {
             double step = 1.0 / a->refresh;
-            if (dt > 3 * step) { a->pace_wall = a->pace_emu = 0; }   /* a stall: follow the clock */
+            if (dt > 3 * step) {
+                /* a stall: back to the clock at once, with what the emulation
+                 * was ahead or behind. (Forgetting that let the lead of many
+                 * small stalls add up: the game ran at up to 108% and the
+                 * sound that was too much was thrown away, which crackled.) */
+                edt = a->pace_wall + dt - a->pace_emu;
+                if (edt < 0) edt = 0;
+                a->pace_wall = a->pace_emu = 0;
+            }
             else {
                 a->pace_wall += dt;
                 /* whole monitor frames since the last loop: one with vsync, more
@@ -2086,21 +2749,26 @@ int main(int argc, char **argv) {
                 if (a->pace_wall > 60) { a->pace_wall -= 60; a->pace_emu -= 60; }
             }
         }
-        poll_gamepad(a, now * 1000.0 / freq);
-        poll_stick(a, now * 1000.0 / freq);
-        update_view(a);
-        update_stick(a, dt);
+        if (a->menu) menu_poll(a);
+        else {
+            poll_gamepad(a, now * 1000.0 / freq);
+            poll_stick(a, now * 1000.0 / freq);
+            update_view(a);
+            update_stick(a, dt);
+        }
         Uint64 t0 = SDL_GetPerformanceCounter();
-        if (!(GAME.paused && GAME.paused(a->m))) machine_run(a->m, edt * 1e6);
+        if (!held(a)) machine_run(a->m, edt * 1e6);
         if (GAME.frame) GAME.frame(a->m);
         if (a->src_audio && GAME.audio->update) GAME.audio->update(a->src, a->m);
         double spent = (SDL_GetPerformanceCounter() - t0) / freq;
+        a->sr_run += spent;
         /* adaptive speed: keep emulation below ~80% of the frame budget */
         if (dt > 0.001) {
             double load = spent / dt;
             load_avg = load_avg * 0.9 + load * 0.1;
-            if (load_avg > 0.85 && a->m->ips > 4) a->m->ips *= 0.97;
-            else if (load_avg < 0.6 && a->m->ips < a->cfg.mips) { a->m->ips *= 1.01; if (a->m->ips > a->cfg.mips) a->m->ips = a->cfg.mips; }
+            double top = a->top_mips > a->cfg.mips ? a->top_mips : a->cfg.mips;
+            if (load_avg > 0.85 && a->m->ips > 4) machine_set_speed(a->m, a->m->ips * 0.97);
+            else if (load_avg < 0.6 && a->m->ips < top) machine_set_speed(a->m, a->m->ips * 1.01 > top ? top : a->m->ips * 1.01);
         }
         if (debug_after > 0 && SDL_GetTicks() > (Uint64)(debug_after * 1000)) {
             fprintf(stderr, "[debug] t=%.1fs emulated=%.1fs ips=%.1f load=%.2f mode=%02X\n", SDL_GetTicks() / 1000.0, a->m->time_us / 1e6, a->m->ips, load_avg, a->m->vmode);
@@ -2110,17 +2778,25 @@ int main(int argc, char **argv) {
         }
 
         if (a->audio) {
-            /* Keep roughly 60-200 ms of audio queued. The emulation produces
-             * sound at exactly real-time rate, so a small cushion absorbs
-             * frame-time jitter; it is refilled with silence only after a
-             * real underrun (e.g. after the window was dragged). */
+            /* Keep about 110 ms of audio queued, which absorbs frame-time
+             * jitter. The emulation follows the computer's clock and the
+             * sound card its own, and stalls shift the queue: the sound plays
+             * up to 0.5% faster or slower (not audible) to bring it back.
+             * Silence comes in only after a real underrun (e.g. after the
+             * window was dragged), sound is left out only above 200 ms. */
             const int bytes_per_ms = 44100 * 4 / 1000;
             int queued = SDL_GetAudioStreamQueued(a->audio);
             if (queued < 5 * bytes_per_ms) {
-                static int16_t silence[44100 / 1000 * 60 * 2];
+                static int16_t silence[44100 / 1000 * 100 * 2];
                 SDL_PutAudioStreamData(a->audio, silence, sizeof silence);
                 queued += (int)sizeof silence;
             }
+            static double q_avg = 110;
+            static float ratio = 1.0f;
+            q_avg = q_avg * 0.99 + 0.01 * queued / bytes_per_ms;
+            double adj = (q_avg - 110) * 0.0001;
+            float want = (float)(1.0 + (adj > 0.005 ? 0.005 : adj < -0.005 ? -0.005 : adj));
+            if (fabsf(want - ratio) >= 0.0005f) { ratio = want; SDL_SetAudioStreamFrequencyRatio(a->audio, ratio); }
             int n;
             while ((n = machine_audio_pull(a->m, abuf, 8192)) > 0) {
                 if (queued < 200 * bytes_per_ms) {
@@ -2133,7 +2809,7 @@ int main(int argc, char **argv) {
         Uint64 tnow = SDL_GetTicks();
         /* the speed leaves out the time a screen of the game profile's own
          * (a journal) holds the game */
-        if (GAME.paused && GAME.paused(a->m)) { a->tempo_emu0 = a->m->time_us; a->tempo_paused = 1; }
+        if (held(a)) { a->tempo_emu0 = a->m->time_us; a->tempo_paused = 1; }
         else if (a->tempo_paused) { a->tempo_paused = 0; a->tempo_emu0 = a->m->time_us; a->fps_t0 = tnow; a->fps_frames = machine_frames(a->m); }
         if (tnow - a->fps_t0 >= 1000) {
             uint64_t f = machine_frames(a->m);
@@ -2160,6 +2836,7 @@ int main(int argc, char **argv) {
 #endif
         present(a);
 #ifdef CORE_DIAG_TIMING
+        dg_loop(a, dt, spent);
         {   /* a diagnostic build: slow loops and the state, in timing-diag.log */
             static FILE *df; static double emu_prev; static Uint64 n_loops;
             if (!df) { char p[1200]; snprintf(p, sizeof p, "%stiming-diag.log", a->base); df = fopen(p, "w");
@@ -2170,7 +2847,7 @@ int main(int argc, char **argv) {
             if (df && (dt > 0.020 || spent > 0.012 || pres > 0.012 || (n_loops % 500) == 0)) {
                 int q = a->audio ? SDL_GetAudioStreamQueued(a->audio) / (44100 * 4 / 1000) : -1;
                 fprintf(df, "%llu %.1f %.1f %.1f %.0f %.1f %.1f %.2f %d %02X %d\n", (unsigned long long)SDL_GetTicks(), dt * 1000, spent * 1000, pres * 1000,
-                        a->m->time_us / 1000.0, emu_step, a->m->ips, load_avg, GAME.paused ? GAME.paused(a->m) : 0, a->m->vmode, q);
+                        a->m->time_us / 1000.0, emu_step, a->m->ips, load_avg, held(a), a->m->vmode, q);
                 fflush(df);
             }
         }
@@ -2179,6 +2856,7 @@ int main(int argc, char **argv) {
         double frame = (SDL_GetPerformanceCounter() - now) / freq;
         if (frame < 0.004) SDL_Delay(2);
     }
+    menu_write(a);
     if (a->recording) rec_close(&a->rec);
     if (a->gl) crtgl_destroy(a->gl);
     machine_destroy(a->m);

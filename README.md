@@ -2,7 +2,7 @@
 
 # Shadow Sorcerer Enhanced
 
-(Version 1.2.0)
+(Version 1.2.1)
 
 In 1991 SSI and U.S. Gold released [**Shadow Sorcerer**](https://en.wikipedia.org/wiki/Shadow_Sorcerer),
 a real-time action role-playing game set in the Dragonlance world of Krynn.
@@ -53,13 +53,16 @@ _Gameplay_
 _Controls_
 - **Keyboard play**: The pointer speeds up while an arrow key is held, Enter and keypad 5 act as the left mouse button and Backspace as the right one. `keyboard=original` gives the 1991 controls back.
 
+_Settings menu_
+- Ctrl+M opens a menu in the style of a DOS text screen with nearly all settings, each with a short explanation; the game waits while it is open. With a gamepad: press both sticks in. Its colours are amber; ice blue, green, white and a set of your own, which starts as the journal's parchment, are there too.
+
 
 ##
 <img width="2560" height="1440" alt="ShadowSorcerer-Enhanced 2026-12-10 17-56-28-94" src="https://github.com/user-attachments/assets/ae16f6ca-f755-4b61-80a6-d13175b64017" />
 
 ## Installation
 
-1. Unzip `ShadowSorcerer-Enhanced-1.2.0.zip` into the top folder of your
+1. Unzip `ShadowSorcerer-Enhanced-1.2.1.zip` into the top folder of your
    Steam or GOG installation of Shadow Sorcerer, or into the folder that holds
    `SHADOW.COM`, `GAME.EXE` and the `.DAT` files. The program finds the game
    up to four folders below it or three above it; `gamedir=` in the ini file
@@ -83,8 +86,8 @@ _Controls_
 4. Start `ShadowSorcerer-Enhanced.exe`.
 
 On first start the program writes `shadow-sorcerer-enhanced.ini` next to the
-exe. All settings are in that file, each with a short explanation. Saved games
-are written to the game folder, as in the original.
+exe. All settings are in that file, each with a short explanation. Most of them
+are also in the settings menu (Ctrl+M). Saved games are written to the game folder, as in the original.
 
 
 ## Keys
@@ -93,8 +96,10 @@ All keys of the original work (see the manual). Added by Shadow Sorcerer Enhance
 
 | Key | Action |
 |---|---|
+| Ctrl+M | Settings menu; the game waits (gamepad: press both sticks in) |
 | Alt+Enter or F11 | Full screen on/off |
 | F12 | Screenshot (`shadow-sorcererNNNN.bmp`) |
+| Ctrl+F1 | EGA / VGA monitor (saved) |
 | Ctrl+F6 | CRT shader on/off (saved) |
 | Ctrl+F11 / Ctrl+F12 | Slower / faster emulated PC (saved) |
 | Ctrl+F9 | Speed, frame rate and CPU speed in the picture (they are always in the title bar) |
@@ -110,6 +115,10 @@ button to close. The game waits meanwhile.
 
 ## Changes
 
+- **1.2.1** - A settings menu (Ctrl+M, or both sticks of a gamepad). Movement
+  speed, pathfinding, spells, keyboard and panels can be changed while you play.
+  The MT-32 and CM-32L ROMs are recognised by their content, wherever they are
+  and whatever they are called.
 - **1.2.0** - Built on ZWZ.DOS.Enhanced.Core, the shared base of the Enhanced
   DOS games: gamepad support (A/B mouse buttons, right stick pointer, X journal,
   d-pad heroes), the game folder is also found above or below the program
@@ -117,9 +126,7 @@ button to close. The game waits meanwhile.
   files are read). The game plays and sounds as in 1.1.0.
   Extras > Council explains how the refugee council decides, and after you
   address the council a panel shows each leader's roll and vote
-  (`council_info=0` in the ini file switches it off). The MT-32 and CM-32L
-  ROMs are recognised by their content, wherever they are and whatever they
-  are called.
+  (`council_info=0` in the ini file switches it off).
 - **1.1.0** - First public release
 
 ## Building from source
@@ -128,9 +135,10 @@ The PC emulation (processor, BIOS and DOS, VGA, sound cards, the frontend and
 the CRT shaders) is [ZWZ.DOS.Enhanced.Core](https://github.com/Zwarteziel/ZWZ.DOS.Enhanced.Core),
 in `core/` (a git subtree). This repository holds the game profile
 (`src/game.c`) and the modules for Shadow Sorcerer: the journal, the panels,
-movement speed, pathfinding, spells, the keyboard and the sound.
+movement speed, pathfinding, spells, the keyboard, the sound and the game's own
+settings in the settings menu (`src/menu.c`).
 
-The Windows build is cross-compiled on Linux with mingw-w64, a static SDL3 3.2
+The Windows build is cross-compiled on Linux with mingw-w64, a static SDL3 3.4
 and a static libmt32emu from [Munt](https://github.com/munt/munt) (built with
 CMake and `-Dlibmt32emu_SHARED=OFF`). See `build.sh`, which also builds the
 headless test runner:
@@ -162,6 +170,9 @@ To update the core: `git subtree pull --prefix=core https://github.com/Zwartezie
   (c) The DOSBox Staging Team, Hyllian, Tyrells and others. See the README in
   that folder.
 - SDL3 (linked statically in the Windows build): zlib licence.
+- Characters of the settings menu and the DOS text screen (`core/pc/text_fonts.inc`): from the Ultimate Oldschool PC Font Pack
+  by VileR (https://int10h.org/oldschool-pc-fonts/), CC BY-SA 4.0, changed from outlines to bits.
+  See `core/third_party/LICENSE.oldschool-pc-fonts`.
 - 8x8 BIOS font: derived from font8x8 by Daniel Hepper (public domain).
 - Icon: original pixel art made for this project, GPL-3.0-or-later.
 - The journal entries and the spell and monster descriptions are quoted from

@@ -77,6 +77,7 @@ typedef struct SSState {
     long path_waypoints, path_monster, path_facing;   /* counters (headless tests) */
     int keep_facing;                     /* heroes keep their direction after a fight */
     int kbd_modern;                      /* keys.c: arrows/keypad move the pointer, Enter/keypad 5/Backspace click */
+    uint32_t g_key_lin; int g_key_done;  /* keys.c: the code of 'g', and whether it is changed */
     int kbm_keys, kbm_click[4], kbm_buttons, kbm_moved, host_buttons;
     double kbm_held_s;
     uint32_t about_entry_lin, about_drawn_lin; int about_active;
@@ -162,6 +163,7 @@ void machine_numlock_game_loaded(Machine *m, uint16_t load_seg);
 void machine_keys_game_loaded(Machine *m, uint16_t load_seg);
 int machine_keys_hook(Machine *m, CPU *c);
 int machine_keys_key(Machine *m, int sc, int ext, int down);
+void machine_keys_modern(Machine *m, int on);   /* keyboard= */
 int machine_keys_tick(Machine *m, double dt);
 int machine_keys_buttons(Machine *m, int buttons);
 void machine_keys_render(Machine *m, uint32_t *px, int w, int h);   /* skips the NUM LOCK notice */

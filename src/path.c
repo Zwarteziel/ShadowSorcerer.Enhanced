@@ -273,7 +273,7 @@ static void tick_state_entry(Machine *m, CPU *c, uint32_t sp) {
     if (mem[a + 0x16] == 4 && mem[a + 0x17] == 0xFF) { mem[a + 0x16] = 0; S.path_facing++; }
 }
 void machine_path_turn(Machine *m, CPU *c) {
-    if (!S.keep_facing) return;
+    if (!S.keep_facing) { memset(held_dir, 0xFF, sizeof held_dir); return; }
     mem = m->mem;
     ds_base = (uint32_t)c->s[DS] << 4;
     int foes = 0;
@@ -296,22 +296,23 @@ void machine_path_game_loaded(Machine *m, uint16_t load_seg) {
     uint32_t base = (uint32_t)load_seg << 4;
     S.path_head_lin = S.path_find_lin = S.path_tick_lin = 0;
     m->cpu.hook_lin[17] = m->cpu.hook_lin[18] = m->cpu.hook_lin[23] = 0;
-    if (S.keep_facing && base + TICK_STATE_OFF + 16 < MEM_SIZE && !memcmp(m->mem + base + TICK_STATE_OFF, tick_sig, sizeof tick_sig)) {
+    /* always hooked: both settings can change at any time in the settings menu */
+    if (base + TICK_STATE_OFF + 16 < MEM_SIZE && !memcmp(m->mem + base + TICK_STATE_OFF, tick_sig, sizeof tick_sig)) {
         S.path_tick_lin = m->cpu.hook_lin[23] = base + TICK_STATE_OFF;
-    } else if (S.keep_facing) machine_logf(m, 0, "path: hero turn state not found; keep_facing partly off\n");
-    if (!S.pathfinding) { machine_logf(m, 0, "path: original pathfinding\n"); return; }
-    if ((S.pathfinding & 1) && base + HEAD_FOR_OFF + 16 < MEM_SIZE && !memcmp(m->mem + base + HEAD_FOR_OFF, head_sig, sizeof head_sig))
+    } else machine_logf(m, 0, "path: hero turn state not found; keep_facing partly off\n");
+    if (base + HEAD_FOR_OFF + 16 < MEM_SIZE && !memcmp(m->mem + base + HEAD_FOR_OFF, head_sig, sizeof head_sig))
         S.path_head_lin = m->cpu.hook_lin[17] = base + HEAD_FOR_OFF;
-    if ((S.pathfinding & 2) && base + PATH_FIND_OFF + 16 < MEM_SIZE && !memcmp(m->mem + base + PATH_FIND_OFF, find_sig, sizeof find_sig))
+    if (base + PATH_FIND_OFF + 16 < MEM_SIZE && !memcmp(m->mem + base + PATH_FIND_OFF, find_sig, sizeof find_sig))
         S.path_find_lin = m->cpu.hook_lin[18] = base + PATH_FIND_OFF;
     machine_logf(m, 0, "path: smart pathfinding (heroes %s, monsters %s)\n",
-                 S.path_head_lin ? "on" : (S.pathfinding & 1) ? "not found" : "off",
-                 S.path_find_lin ? "on" : (S.pathfinding & 2) ? "not found" : "off");
+                 !S.path_head_lin ? "not found" : (S.pathfinding & 1) ? "on" : "off",
+                 !S.path_find_lin ? "not found" : (S.pathfinding & 2) ? "on" : "off");
 }
 
 int machine_path_hook(Machine *m, CPU *c) {
     uint32_t lin = ((uint32_t)c->s[CS] << 4) + c->ip;
     if (!lin || (lin != S.path_head_lin && lin != S.path_find_lin && lin != S.path_tick_lin)) return 0;
+    if (!(lin == S.path_tick_lin ? S.keep_facing : lin == S.path_head_lin ? S.pathfinding & 1 : S.pathfinding & 2)) return 1;
     mem = m->mem;
     ds_base = (uint32_t)c->s[DS] << 4;
     uint32_t sp = cpu_lin(c, c->s[SS], (uint16_t)c->r[SP]);

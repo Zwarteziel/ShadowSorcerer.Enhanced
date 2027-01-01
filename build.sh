@@ -10,7 +10,7 @@ C=${C:-core}
 CORE_CPU=386; CORE_SOUND="mt32 ogg"
 MT32=${MT32:-/opt/mt32emu-win}
 . $C/core.sh   # CORE_INC, CORE_SRC, CORE_HEADLESS_SRC, CORE_LIBS
-GAME_SRC="src/game.c src/journal.c src/iteminfo.c src/lore.c src/heroinfo.c src/speed.c src/path.c src/spells.c src/keys.c src/sfx.c src/council.c"
+GAME_SRC="src/game.c src/journal.c src/iteminfo.c src/lore.c src/heroinfo.c src/speed.c src/path.c src/spells.c src/keys.c src/sfx.c src/council.c src/menu.c"
 CFLAGS="-O2 -std=gnu11 -Wall -Wno-unused-function -Wno-misleading-indentation -Wno-parentheses -Wno-format-truncation"
 mkdir -p build/win build/obj-win
 $RC -I src src/sse.rc -O coff -o build/win/sse_res.o
@@ -35,4 +35,4 @@ for f in $CORE_HEADLESS_SRC $GAME_SRC; do
   cc -O2 -std=gnu11 -w $CORE_INC -Isrc -c $f -o $o
   objs="$objs $o"
 done
-g++ -o build/headless $objs $CORE_LIBS -lm && echo "built build/headless"
+g++ -o build/headless $objs $CORE_LIBS -lm -lpthread && echo "built build/headless"
